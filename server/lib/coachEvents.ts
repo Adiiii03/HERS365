@@ -5,7 +5,8 @@ export type CoachEventType =
   | 'search_run'
   | 'player_viewed'
   | 'profile_viewed'
-  | 'session_ended';
+  | 'session_ended'
+  | 'grid_feed_viewed';
 
 // Fire-and-forget insert into coach_events. Analytics must never block, slow,
 // or break a user-facing request, so the caller does not await this and any

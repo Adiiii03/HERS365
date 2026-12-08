@@ -152,7 +152,7 @@ describe('GET /api/coach/players/:id', () => {
       .set('Authorization', `Bearer ${tokenFor(coach, 'coach')}`);
     expect(res.status).toBe(200);
     expect(res.body.id).toBe(athlete.id);
-    expect(res.body.combineStats?.fortyYard).toBe('5.1');
+    expect(res.body.combineStats?.fortyYard).toEqual({ value: '5.1', source: 'self_reported' });
 
     const body = JSON.stringify(res.body);
     for (const needle of FORBIDDEN_PII) {

@@ -158,4 +158,60 @@ router.post('/stats', validateBody(userStatsPostBody), async (req, res) => {
   }
 });
 
+// DELETE /api/users/account — self-service in-app account deletion (Apple Guideline 5.1.1(v) + COPPA/GDPR)
+router.delete('/account', async (req, res) => {
+  try {
+    const { userId, role } = caller(req);
+    const anonymizedEmail = `deleted_${role}_${userId}_${Date.now()}@deleted.hers365.local`;
+
+    await db.transaction(async (tx) => {
+      if (role === 'coach') {
+        await tx.delete(schema.coachProspects).where(eq(schema.coachProspects.coachId, userId));
+        await tx.update(schema.coaches).set({
+          email: anonymizedEmail,
+          passwordHash: null,
+          name: 'Deleted Coach',
+          university: null,
+          verifiedStatus: false,
+          verificationNote: null,
+        }).where(eq(schema.coaches.id, userId));
+      } else if (role === 'parent') {
+        await tx.delete(schema.parentChildRelations).where(eq(schema.parentChildRelations.parentId, userId));
+        await tx.update(schema.parents).set({
+          email: anonymizedEmail,
+          passwordHash: '',
+          name: 'Deleted Parent',
+          phone: null,
+          emailVerified: false,
+          preferences: { deletedAt: new Date().toISOString() },
+        }).where(eq(schema.parents.id, userId));
+      } else {
+        await tx.delete(schema.parentChildRelations).where(eq(schema.parentChildRelations.playerId, userId));
+        await tx.delete(schema.playerHighlights).where(eq(schema.playerHighlights.playerId, userId));
+        await tx.delete(schema.combineStats).where(eq(schema.combineStats.playerId, userId));
+        await tx.update(schema.players).set({
+          email: anonymizedEmail,
+          passwordHash: null,
+          name: 'Deleted Athlete',
+          bio: null,
+          phone: null,
+          dob: null,
+          pendingParentEmail: null,
+          profileImage: null,
+          emailVerified: false,
+          status: 'deactivated',
+          deactivatedAt: new Date(),
+          privacySetting: 'private',
+          preferences: { coachDiscoverable: false, deletedAt: new Date().toISOString() },
+        }).where(eq(schema.players.id, userId));
+      }
+    });
+
+    res.json({ success: true, deleted: true });
+  } catch (err) {
+    console.error('[users/account DELETE]', err);
+    res.status(500).json({ success: false, error: 'Failed to delete account' });
+  }
+});
+
 export { router as usersRouter };

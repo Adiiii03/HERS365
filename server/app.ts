@@ -37,6 +37,11 @@ import { pool } from './db';
 import { publicAthleteDiscoveryEnabled } from './lib/publicExposure';
 import { isMediaUploadEnabled } from './lib/mediaUpload';
 import { isRegistrationEnabled } from './lib/registration';
+import hermesRouter from './hermes/hermesRoutes';
+import { startHermesScheduler } from './hermes/scheduler';
+import { adminCombineRouter, athleteCombineRouter } from './combineIngestion';
+import highlightEngagementRouter from './highlightEngagement';
+import { adminMaxPrepsRouter, startMaxPrepsScheduler } from './maxprepsSync';
 
 function currentCommitSha(): string | null {
   return process.env.RAILWAY_GIT_COMMIT_SHA
@@ -171,11 +176,19 @@ export function createApp() {
   app.use('/api/newsletter', newsletterRouter);
   app.use('/api/leagues', leaguesRouter);
   app.use('/api/teams', teamsRouter);
+  app.use('/api/admin/hermes', hermesRouter);
+  app.use('/api/admin/combine', adminCombineRouter);
+  app.use('/api/admin/maxpreps', adminMaxPrepsRouter);
+  app.use('/api/highlights', highlightEngagementRouter);
+  app.use('/api/profile', athleteCombineRouter);
   app.use('/api', mainApiRouter);
 
   // Final middleware: catches anything a route forwarded via next(err), logs
   // it server-side with a request id, and returns a generic 500 to the client.
   app.use(errorHandler);
+
+  startHermesScheduler();
+  startMaxPrepsScheduler();
 
   return app;
 }

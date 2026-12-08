@@ -1,3 +1,4 @@
+import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { Link } from 'react-router-dom';
 import { Plus, Trophy, Play } from 'lucide-react';
@@ -6,26 +7,39 @@ import { isDemoCoach } from '../../components/coach/demoCoach';
 import { demoHeadshot, demoFeed } from '../../components/coach/demoImages';
 import { colors, type as t } from '../../lib/tokens';
 
-// The Grid (coach) — ported from the parent Grid (pages/parent/ParentGrid.tsx) to match
-// Valerie's "Coach Portal - THE GRID" mockup: hero + Your Athletes panel + athletes-on-the-grid
-// switcher + Latest Drop cards. Spec: output/coach-portal-spec/the-grid.md.
-//
-// Display-only pass. There is NO coach grid-feed endpoint (GET /api/coach/grid-feed is the
-// backend follow-up), so the athletes + Latest Drop feed are SAMPLE content rendered only for
-// the demo coach (isDemoCoach), under clearly-visible "Sample data" badges. Real coaches get
-// honest empty states. No writes, no realtime, no board-scoping this pass.
-
 interface GridAthlete {
   id: number;
   name: string;
   position: string;
-  jersey: string;
+  jersey?: string;
   city: string;
-  score: number;
+  score: number | null;
   online: boolean;
+  profileImage?: string | null;
 }
 
-// Sample roster (no backing endpoint) — distinct demo names, flagged in the UI.
+interface GridFeedItem {
+  id: number;
+  videoUrl: string | null;
+  thumbnailUrl: string | null;
+  title: string | null;
+  description: string | null;
+  category: string | null;
+  viewCount: number;
+  likeCount: number;
+  createdAt: string;
+  boardTier: string | null;
+  player: {
+    id: number;
+    name: string;
+    position: string | null;
+    state: string | null;
+    school: string | null;
+    profileImage: string | null;
+  };
+}
+
+// Sample roster shown only for the demo coach when no live grid drops exist.
 const SAMPLE_ATHLETES: GridAthlete[] = [
   { id: 1, name: 'Jasmine Carter', position: 'QB', jersey: '21', city: 'Dallas, TX', score: 98, online: true },
   { id: 2, name: 'Ava Bennett', position: 'WR', jersey: '5', city: 'Dallas, TX', score: 67, online: false },
@@ -41,7 +55,65 @@ const SampleBadge = () => <Badge tone="neutral">Sample data</Badge>;
 
 export const CoachGrid = () => {
   const demo = isDemoCoach();
-  const athletes: GridAthlete[] = demo ? SAMPLE_ATHLETES : [];
+  const token = typeof window !== 'undefined' ? localStorage.getItem('coachToken') : null;
+  const [scope, setScope] = useState<'all' | 'saved'>('all');
+  const [feed, setFeed] = useState<GridFeedItem[]>([]);
+  const [loadedScope, setLoadedScope] = useState<string | null>(null);
+  const [pendingVerification, setPendingVerification] = useState(false);
+  const loading = Boolean(token) && loadedScope !== scope;
+
+  useEffect(() => {
+    let ignore = false;
+    if (!token) return;
+
+    const qs = scope === 'all' ? '?scope=all&limit=30' : '?limit=30';
+    fetch(`/api/coach/grid-feed${qs}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then(async (res) => {
+        if (ignore) return;
+        if (res.status === 403) {
+          const body = await res.json().catch(() => ({}));
+          if (body?.code === 'COACH_PENDING_VERIFICATION') setPendingVerification(true);
+          setFeed([]);
+          return;
+        }
+        if (res.ok) {
+          const data = await res.json();
+          setFeed(Array.isArray(data?.feed) ? data.feed : []);
+        }
+      })
+      .catch(() => {
+        if (!ignore) setFeed([]);
+      })
+      .finally(() => {
+        if (!ignore) setLoadedScope(scope);
+      });
+
+    return () => {
+      ignore = true;
+    };
+  }, [scope, token]);
+
+  // Unique athletes represented in the feed
+  const feedAthletes: GridAthlete[] = Array.from(
+    new Map(
+      feed.map((item) => [
+        item.player.id,
+        {
+          id: item.player.id,
+          name: item.player.name,
+          position: item.player.position || 'ATH',
+          city: [item.player.school, item.player.state].filter(Boolean).join(', ') || '',
+          score: null,
+          online: true,
+          profileImage: item.player.profileImage,
+        },
+      ]),
+    ).values(),
+  );
+
+  const athletes: GridAthlete[] = feedAthletes.length > 0 ? feedAthletes : (demo ? SAMPLE_ATHLETES : []);
 
   return (
     <div className="max-w-7xl mx-auto space-y-8">
@@ -80,11 +152,13 @@ export const CoachGrid = () => {
             </p>
           ) : (
             <ul className="space-y-3">
-              {athletes.map((a, i) => (
+              {athletes.slice(0, 4).map((a, i) => (
                 <li key={a.id} className="flex items-center gap-3">
-                  <span className="text-xs font-bold w-6 shrink-0" style={{ color: colors.textTertiary }}>#{a.jersey}</span>
+                  {a.jersey && (
+                    <span className="text-xs font-bold w-6 shrink-0" style={{ color: colors.textTertiary }}>#{a.jersey}</span>
+                  )}
                   <span className="w-11 h-11 rounded-full overflow-hidden flex items-center justify-center text-xs font-black text-white shrink-0" style={{ background: colors.surface2 }}>
-                    <img src={demoHeadshot(i)} alt="" loading="lazy" className="w-full h-full object-cover" />
+                    <img src={a.profileImage || demoHeadshot(i)} alt="" loading="lazy" className="w-full h-full object-cover" />
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-bold text-white truncate">{a.name}</p>
@@ -92,9 +166,11 @@ export const CoachGrid = () => {
                       {[a.position, a.city].filter(Boolean).join(' · ')}
                     </p>
                   </div>
-                  <span className="text-sm font-[800] px-2.5 py-1 rounded" style={{ fontFamily: t.font.display, color: colors.accent, background: 'rgba(139,59,255,0.12)' }}>
-                    {a.score}
-                  </span>
+                  {a.score !== null && (
+                    <span className="text-sm font-[800] px-2.5 py-1 rounded" style={{ fontFamily: t.font.display, color: colors.accent, background: 'rgba(139,59,255,0.12)' }}>
+                      {a.score}
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>
@@ -110,10 +186,10 @@ export const CoachGrid = () => {
             Athletes on the Grid
           </h3>
         </div>
-        <div className="flex items-center gap-5">
+        <div className="flex items-center gap-5 overflow-x-auto pb-2">
           <Link
             to="/coach/search"
-            className="flex flex-col items-center gap-1.5"
+            className="flex flex-col items-center gap-1.5 shrink-0"
             aria-label="Find players"
           >
             <span
@@ -125,44 +201,135 @@ export const CoachGrid = () => {
             <span className="text-xs font-bold uppercase tracking-wide" style={{ color: colors.textTertiary }}>Find</span>
           </Link>
           {athletes.map((a, i) => (
-            <div key={a.id} className="flex flex-col items-center gap-1.5">
+            <Link
+              key={a.id}
+              to={feedAthletes.length > 0 ? `/coach/player/${a.id}` : '/coach/search'}
+              className="flex flex-col items-center gap-1.5 shrink-0"
+            >
               <span className="relative">
                 <span
                   className="w-[72px] h-[72px] rounded-full flex items-center justify-center text-sm font-black text-white overflow-hidden"
                   style={{ background: colors.surface2, border: `2px solid ${colors.accent}` }}
                 >
-                  <img src={demoHeadshot(i)} alt="" loading="lazy" className="w-full h-full object-cover" />
+                  <img src={a.profileImage || demoHeadshot(i)} alt="" loading="lazy" className="w-full h-full object-cover" />
                 </span>
                 <span
                   className="absolute bottom-0 right-0 w-4 h-4 rounded-full border-2"
                   style={{ background: a.online ? '#22C55E' : '#9696A3', borderColor: colors.surface0 }}
                 />
-                <span
-                  className="absolute -top-1 -right-1 text-[0.65rem] font-black px-1.5 py-0.5 rounded"
-                  style={{ background: colors.accent, color: '#fff' }}
-                >
-                  {a.score}
-                </span>
+                {a.score !== null && (
+                  <span
+                    className="absolute -top-1 -right-1 text-[0.65rem] font-black px-1.5 py-0.5 rounded"
+                    style={{ background: colors.accent, color: '#fff' }}
+                  >
+                    {a.score}
+                  </span>
+                )}
               </span>
               <span className="text-xs font-bold uppercase tracking-wide" style={{ color: colors.textPrimary }}>
                 {a.name.split(' ')[0]}
               </span>
-            </div>
+            </Link>
           ))}
         </div>
       </div>
 
-      {/* Latest Drop feed — no feed endpoint; sample for the demo coach, honest empty otherwise. */}
+      {/* Latest Drop feed — live from /api/coach/grid-feed; sample fallback only for demo coach */}
       <div>
-        <div className="flex items-center justify-between mb-4 pb-2 border-b border-white/5">
-          <h3 className="text-2xl font-[800] uppercase" style={{ fontFamily: t.font.display, color: colors.textPrimary }}>
-            Latest Drop
-          </h3>
-          {demo && <SampleBadge />}
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4 pb-2 border-b border-white/5">
+          <div className="flex items-center gap-3">
+            <h3 className="text-2xl font-[800] uppercase" style={{ fontFamily: t.font.display, color: colors.textPrimary }}>
+              Latest Drop
+            </h3>
+            {demo && feed.length === 0 && <SampleBadge />}
+          </div>
+          {!pendingVerification && (
+            <div className="flex items-center gap-2">
+              {(['all', 'saved'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setScope(mode)}
+                  className="px-3 py-1 rounded text-xs font-bold uppercase tracking-wider transition-colors"
+                  style={{
+                    background: scope === mode ? colors.accent : 'rgba(255,255,255,0.05)',
+                    color: scope === mode ? '#fff' : colors.textSecondary,
+                  }}
+                >
+                  {mode === 'all' ? 'All Drops' : 'Saved Board'}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
-        {!demo ? (
-          <p className="text-sm py-6 text-center" style={{ color: colors.textTertiary }}>
-            Drops from the players you save will appear here once the feed is connected.
+
+        {pendingVerification ? (
+          <Card className="p-6 text-center">
+            <p className="text-sm font-semibold text-white mb-1">Your coach account is pending verification</p>
+            <p className="text-sm" style={{ color: colors.textSecondary }}>
+              Once an admin verifies your account, athlete highlight drops will appear here automatically.
+            </p>
+          </Card>
+        ) : loading ? (
+          <p className="text-sm py-8 text-center" style={{ color: colors.textTertiary }}>
+            Loading athlete highlights...
+          </p>
+        ) : feed.length > 0 ? (
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {feed.map((item, i) => (
+              <motion.div
+                key={item.id}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.04 * i }}
+              >
+                <Card className="p-5">
+                  <Link to={`/coach/player/${item.player.id}`} className="flex items-center gap-3 hover:opacity-90">
+                    <span className="w-11 h-11 rounded-full overflow-hidden flex items-center justify-center text-xs font-black text-white shrink-0" style={{ background: colors.surface2 }}>
+                      <img src={item.player.profileImage || demoHeadshot(i)} alt="" loading="lazy" className="w-full h-full object-cover" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-bold text-white truncate" style={{ fontFamily: t.font.display }}>{item.player.name}</p>
+                      <p className="text-xs truncate" style={{ color: colors.textSecondary }}>
+                        {[item.player.position, item.player.school, item.player.state].filter(Boolean).join(' · ')}
+                      </p>
+                    </div>
+                    {item.category && (
+                      <Badge tone="neutral">{item.category}</Badge>
+                    )}
+                  </Link>
+                  <div className="relative mt-4 rounded-lg aspect-video overflow-hidden flex items-center justify-center" style={{ background: '#000', border: `1px solid ${colors.border}` }}>
+                    {item.videoUrl ? (
+                      <video
+                        src={item.videoUrl}
+                        poster={item.thumbnailUrl || undefined}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <>
+                        <img src={item.thumbnailUrl || demoFeed(i)} alt="" loading="lazy" className="absolute inset-0 w-full h-full object-cover" />
+                        <div className="absolute inset-0" style={{ background: 'rgba(10,10,12,0.35)' }} />
+                        <Play size={26} className="relative" style={{ color: '#fff' }} />
+                      </>
+                    )}
+                  </div>
+                  {(item.title || item.description) && (
+                    <p className="mt-4 text-sm leading-relaxed" style={{ color: colors.textSecondary }}>
+                      {item.description || item.title}
+                    </p>
+                  )}
+                </Card>
+              </motion.div>
+            ))}
+          </div>
+        ) : !demo ? (
+          <p className="text-sm py-8 text-center" style={{ color: colors.textTertiary }}>
+            {scope === 'saved'
+              ? 'No highlight drops yet from players on your Scouting Board. Switch to All Drops or save players from Player Search.'
+              : 'No athlete highlight videos uploaded yet.'}
           </p>
         ) : (
           <>
@@ -198,8 +365,7 @@ export const CoachGrid = () => {
               ))}
             </div>
             <p className="mt-4 text-xs" style={{ color: colors.textTertiary }}>
-              This becomes a live feed of drops from the players you save once the feed is connected.
-              Sample posts shown for now.
+              Sample posts shown for demo coach. Real athlete highlight drops replace these once uploaded.
             </p>
           </>
         )}

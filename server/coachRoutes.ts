@@ -142,12 +142,58 @@ function scoutStats(position: string, tier: number, seed: number) {
 }
 
 function scoutCombine(tier: number, seed: number) {
-  return { fortyYard: (5.1 - tier * 0.08 - (seed % 10) * 0.01).toFixed(2), vertical: 24 + tier * 2 + (seed % 6), broadJump: 95 + tier * 4 + (seed % 12) };
+  return {
+    fortyYard: { value: (5.1 - tier * 0.08 - (seed % 10) * 0.01).toFixed(2), source: 'projected' as const },
+    vertical: { value: 24 + tier * 2 + (seed % 6), source: 'projected' as const },
+    broadJump: { value: 95 + tier * 4 + (seed % 12), source: 'projected' as const },
+    shuttle: { value: null, source: 'projected' as const },
+  };
+}
+
+type CombineRow = {
+  fortyDash: string | null;
+  vertical: string | null;
+  broadJump: string | null;
+  shuttle: string | null;
+  source: string | null;
+  verified: boolean | null;
+};
+
+// Build combine data with per-field { value, source } flags.
+// Real coaches without measured data receive null (honesty gate); demo coach receives projected fallback.
+function buildCombineData(
+  realCombine: CombineRow | null,
+  demo: boolean,
+  tier: number,
+  seed: number,
+) {
+  if (!realCombine) {
+    return demo ? scoutCombine(tier, seed) : null;
+  }
+
+  const realSource = (realCombine.source ?? 'self_reported') as string;
+  const projected = demo ? scoutCombine(tier, seed) : null;
+
+  return {
+    fortyYard: realCombine.fortyDash
+      ? { value: realCombine.fortyDash, source: realSource }
+      : projected ? projected.fortyYard : { value: null, source: null },
+    vertical: realCombine.vertical
+      ? { value: realCombine.vertical, source: realSource }
+      : projected ? projected.vertical : { value: null, source: null },
+    broadJump: realCombine.broadJump
+      ? { value: realCombine.broadJump, source: realSource }
+      : projected ? projected.broadJump : { value: null, source: null },
+    shuttle: realCombine.shuttle
+      ? { value: realCombine.shuttle, source: realSource }
+      : projected ? projected.shuttle : { value: null, source: null },
+    verified: Boolean(realCombine.verified),
+  };
 }
 
 // `demo` is REQUIRED (no default) so every call site is forced to pass it; a
 // silent default would leak fabricated stats to real coaches.
-function mapPlayerToScout(p: any, demo: boolean) {
+function mapPlayerToScout(p: any, demo: boolean, realCombine: CombineRow | null = null) {
   // Always-real fields, shared by both paths.
   const base = {
     id: p.id,
@@ -182,7 +228,7 @@ function mapPlayerToScout(p: any, demo: boolean) {
       stars: p.g5Rating ?? null,    // real rating only — do NOT fall back to 3
       archetype: p.archetype || null,
       stats: null,                  // no real box-score source yet
-      combineStats: null,           // real combine lives on the detail endpoint
+      combineStats: buildCombineData(realCombine, false, 0, 0),
       highlights: p.highlightCount ?? 0, // real count from the handler's query
       offers: Array.isArray(p.collegeOffers) ? p.collegeOffers.length : 0,
     };
@@ -204,7 +250,7 @@ function mapPlayerToScout(p: any, demo: boolean) {
     stars: tier,
     archetype: p.archetype || '—',
     stats: scoutStats(p.position, tier, seed),
-    combineStats: scoutCombine(tier, seed),
+    combineStats: buildCombineData(realCombine, true, tier, seed),
     highlights: seed % 5,
     offers: Array.isArray(p.collegeOffers) ? p.collegeOffers.length : (tier >= 5 ? 4 : tier >= 4 ? 2 : 0),
   };
@@ -335,6 +381,19 @@ router.get('/players/search', async (req, res) => {
     }
     // Demo coach (dev-only) sees fabricated sample stats; real coaches get real-or-null.
     const demo = await coachIsDemo(req);
+    const combineByPlayer = new Map<number, CombineRow>();
+    if (playerIds.length > 0) {
+      const combineRows = await db
+        .select()
+        .from(schema.combineStats)
+        .orderBy(desc(schema.combineStats.id));
+      for (const c of combineRows) {
+        if (c.playerId != null && !combineByPlayer.has(c.playerId)) {
+          combineByPlayer.set(c.playerId, c);
+        }
+      }
+    }
+
     const rowsWithThumbs = rows.map((p) => ({
       ...p,
       latestHighlightThumbnail: thumbnailByPlayer.get(p.id) ?? null,
@@ -343,7 +402,7 @@ router.get('/players/search', async (req, res) => {
 
     let results = rowsWithThumbs
       .filter((p) => p.name && p.position) // skip incomplete / test rows
-      .map((p) => mapPlayerToScout(p, demo));
+      .map((p) => mapPlayerToScout(p, demo, combineByPlayer.get(p.id) ?? null));
 
     // Apply filters
     if (q) results = results.filter(p =>
@@ -441,40 +500,140 @@ router.get('/players/:id', async (req, res) => {
     // category/season and treat every clip as coach-visible (locked: false) —
     // coaches already see the full unlocked profile.
     const highlightRows = await db.select({
+      id: schema.playerHighlights.id,
       videoUrl: schema.playerHighlights.videoUrl,
       thumbnailUrl: schema.playerHighlights.thumbnailUrl,
+      title: schema.playerHighlights.title,
       category: schema.playerHighlights.category,
       season: schema.playerHighlights.season,
+      viewCount: schema.playerHighlights.viewCount,
+      likeCount: schema.playerHighlights.likeCount,
     })
       .from(schema.playerHighlights)
       .where(eq(schema.playerHighlights.playerId, id))
       .orderBy(desc(schema.playerHighlights.createdAt));
 
     const highlights = highlightRows.map((h) => ({
-      title: [h.category, h.season].filter(Boolean).join(' · ') || 'Highlight',
+      id: h.id,
+      title: h.title || [h.category, h.season].filter(Boolean).join(' · ') || 'Highlight',
       url: h.videoUrl ?? '',
       thumbnailUrl: h.thumbnailUrl ?? null,
+      viewCount: h.viewCount ?? 0,
+      likeCount: h.likeCount ?? 0,
       locked: false,
     }));
+
+    const demo = await coachIsDemo(req);
+    const scoutCard = mapPlayerToScout(player, demo, combine[0] ?? null);
 
     recordCoachEvent(coachUserId(req), 'player_viewed', { playerId: id });
 
     res.json({
       ...safe,
+      ...scoutCard,
       stars: safe.g5Rating,
       offers: safe.collegeOffers ?? [],
-      combineStats: combine[0] ? {
-        fortyYard: combine[0].fortyDash,
-        vertical: combine[0].vertical,
-        broadJump: combine[0].broadJump,
-        shuttle: combine[0].shuttle,
-        verified: false,
-      } : null,
+      combineStats: scoutCard.combineStats,
       highlights,
     });
   } catch (error) {
     console.error('Player profile fetch failed:', error);
     res.status(500).json({ error: 'Failed to fetch player profile' });
+  }
+});
+
+// ─── Grid Feed (highlight reel of saved players, or all discoverable athletes with ?scope=all) ─
+
+router.get('/grid-feed', async (req, res) => {
+  try {
+    const coachId = coachUserId(req);
+    const { tier: tierFilter, scope, limit, offset } = req.query as Record<string, string | undefined>;
+
+    const limitNum = clampIntQuery(limit, { default: 20, min: 1, max: 50 });
+    const offsetNum = clampIntQuery(offset, { default: 0, min: 0, max: 100000 });
+
+    const boardConditions = [eq(schema.coachProspects.coachId, coachId)];
+    if (tierFilter) {
+      boardConditions.push(eq(schema.coachProspects.tier, tierFilter));
+    }
+
+    const boardRows = await db.select({
+      athleteId: schema.coachProspects.athleteId,
+      tier: schema.coachProspects.tier,
+    })
+      .from(schema.coachProspects)
+      .where(and(...boardConditions));
+
+    const savedPlayerIds = boardRows.map(b => b.athleteId).filter((id): id is number => id != null);
+    const tierByPlayer = new Map(boardRows.map(b => [b.athleteId!, b.tier]));
+    const includeAllDiscoverable = scope === 'all' && !tierFilter;
+
+    if (!includeAllDiscoverable && savedPlayerIds.length === 0) {
+      return res.json({ total: 0, limit: limitNum, offset: offsetNum, feed: [] });
+    }
+
+    const rawHighlights = await db.select({
+      id: schema.playerHighlights.id,
+      playerId: schema.playerHighlights.playerId,
+      videoUrl: schema.playerHighlights.videoUrl,
+      thumbnailUrl: schema.playerHighlights.thumbnailUrl,
+      title: schema.playerHighlights.title,
+      description: schema.playerHighlights.description,
+      category: schema.playerHighlights.category,
+      viewCount: schema.playerHighlights.viewCount,
+      likeCount: schema.playerHighlights.likeCount,
+      createdAt: schema.playerHighlights.createdAt,
+      playerName: schema.players.name,
+      playerPosition: schema.players.position,
+      playerState: schema.players.state,
+      playerSchool: schema.players.school,
+      profileImage: schema.players.profileImage,
+      preferences: schema.players.preferences,
+    })
+      .from(schema.playerHighlights)
+      .innerJoin(schema.players, eq(schema.playerHighlights.playerId, schema.players.id))
+      .where(
+        includeAllDiscoverable
+          ? eq(schema.players.status, 'active')
+          : sql`${schema.playerHighlights.playerId} IN (${sql.join(savedPlayerIds.map(id => sql`${id}`), sql`, `)})`,
+      )
+      .orderBy(desc(schema.playerHighlights.createdAt));
+
+    const allHighlights = rawHighlights.filter((h) => {
+      const prefs = (h.preferences ?? {}) as Record<string, unknown>;
+      return prefs.coachDiscoverable !== false;
+    });
+
+    const total = allHighlights.length;
+    const paginated = allHighlights.slice(offsetNum, offsetNum + limitNum);
+
+    const feed = paginated.map(h => ({
+      id: h.id,
+      videoUrl: h.videoUrl,
+      thumbnailUrl: h.thumbnailUrl,
+      title: h.title,
+      description: h.description,
+      category: h.category,
+      viewCount: h.viewCount ?? 0,
+      likeCount: h.likeCount ?? 0,
+      createdAt: h.createdAt,
+      boardTier: tierByPlayer.get(h.playerId!) ?? null,
+      player: {
+        id: h.playerId,
+        name: h.playerName,
+        position: h.playerPosition,
+        state: h.playerState,
+        school: h.playerSchool,
+        profileImage: h.profileImage,
+      },
+    }));
+
+    recordCoachEvent(coachId, 'grid_feed_viewed', { itemCount: feed.length, tier: tierFilter ?? 'all' });
+
+    res.json({ total, limit: limitNum, offset: offsetNum, feed });
+  } catch (error) {
+    console.error('Grid feed failed:', error);
+    res.status(500).json({ error: 'Failed to fetch grid feed' });
   }
 });
 
@@ -954,6 +1113,67 @@ router.get('/analytics', async (req, res) => {
       .map((r) => ({ id: Number(r.playerId), name: r.name ?? 'Athlete' }))
       .filter((r) => Number.isFinite(r.id));
 
+    const thirtyDaysAgo = sql`now() - interval '30 days'`;
+    const [committedRow, dailyEventRows, dailyMessageRows] = await Promise.all([
+      db.select({ count: sql<number>`count(*)` })
+        .from(schema.coachProspects)
+        .where(and(eq(schema.coachProspects.coachId, coachId), eq(schema.coachProspects.tier, 'committed'))),
+      db.select({
+        day: sql<string>`to_char(date_trunc('day', ${schema.coachEvents.createdAt}), 'YYYY-MM-DD')`,
+        eventType: schema.coachEvents.eventType,
+        count: sql<number>`count(*)::int`,
+      })
+        .from(schema.coachEvents)
+        .where(and(
+          eq(schema.coachEvents.coachId, coachId),
+          sql`${schema.coachEvents.createdAt} >= ${thirtyDaysAgo}`,
+        ))
+        .groupBy(
+          sql`date_trunc('day', ${schema.coachEvents.createdAt})`,
+          schema.coachEvents.eventType,
+        ),
+      db.select({
+        day: sql<string>`to_char(date_trunc('day', ${schema.messages.createdAt}), 'YYYY-MM-DD')`,
+        count: sql<number>`count(*)::int`,
+      })
+        .from(schema.messages)
+        .where(and(
+          eq(schema.messages.coachId, coachId),
+          sql`${schema.messages.createdAt} >= ${thirtyDaysAgo}`,
+        ))
+        .groupBy(sql`date_trunc('day', ${schema.messages.createdAt})`),
+    ]);
+
+    const committed = Number(committedRow[0]?.count ?? 0);
+    const eventsByDay = new Map<string, { profileViews: number; searches: number; gridViews: number; messagesSent: number }>();
+    const today = new Date();
+    for (let i = 29; i >= 0; i--) {
+      const d = new Date(today);
+      d.setUTCDate(d.getUTCDate() - i);
+      eventsByDay.set(d.toISOString().slice(0, 10), { profileViews: 0, searches: 0, gridViews: 0, messagesSent: 0 });
+    }
+    for (const row of dailyEventRows) {
+      const bucket = eventsByDay.get(row.day);
+      if (!bucket) continue;
+      const n = Number(row.count ?? 0);
+      if (row.eventType === 'player_viewed' || row.eventType === 'profile_viewed') {
+        bucket.profileViews += n;
+      } else if (row.eventType === 'search_run') {
+        bucket.searches += n;
+      } else if (row.eventType === 'grid_feed_viewed') {
+        bucket.gridViews += n;
+      }
+    }
+    for (const row of dailyMessageRows) {
+      const bucket = eventsByDay.get(row.day);
+      if (bucket) bucket.messagesSent += Number(row.count ?? 0);
+    }
+    const engagementTimeSeries = Array.from(eventsByDay.entries()).map(([date, counts]) => ({
+      date,
+      ...counts,
+      totalInteractions: counts.profileViews + counts.searches + counts.gridViews + counts.messagesSent,
+    }));
+
     res.json({
       boardCount,
       messagesSent,
@@ -970,8 +1190,9 @@ router.get('/analytics', async (req, res) => {
         prospects: boardCount,
         contacted: playersContacted,
         offered,
-        committed: 0,
+        committed,
       },
+      engagementTimeSeries,
       weeklyActivity,
       positionBreakdown,
     });

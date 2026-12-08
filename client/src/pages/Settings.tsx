@@ -206,6 +206,29 @@ export const Settings = () => {
   const [appearance, setAppearance] = useState(loadAppearancePrefs());
   const [appearanceSaved, setAppearanceSaved] = useState(false);
 
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const handleDeleteAccount = async () => {
+    if (deleteConfirmText.trim().toUpperCase() !== 'DELETE') {
+      setDeleteError('Type DELETE to confirm permanent account deletion.');
+      return;
+    }
+    setDeletingAccount(true);
+    setDeleteError(null);
+    try {
+      await apiFetch('/api/users/account', { method: 'DELETE' });
+      logout();
+      navigate('/auth');
+    } catch (err: any) {
+      setDeleteError(err?.message || 'Failed to delete account. Please try again.');
+    } finally {
+      setDeletingAccount(false);
+    }
+  };
+
   const settingSections: SettingSection[] = [
     { id: 'profile', title: 'Profile', icon: User, description: 'Manage your personal information' },
     { id: 'notifications', title: 'Notifications', icon: Bell, description: 'Control your notification preferences' },
@@ -700,10 +723,14 @@ export const Settings = () => {
       </div>
 
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2 text-ink-faint text-sm">
-          <Trash2 size={16} className="opacity-50" />
-          <span>To delete your account, contact <span className="text-ink-muted">support@hers365.com</span></span>
-        </div>
+        <button
+          type="button"
+          onClick={() => setActiveTab('account')}
+          className="flex items-center gap-2 text-ink-faint hover:text-red-400 text-sm transition-colors"
+        >
+          <Trash2 size={16} className="opacity-70" />
+          <span>Delete account in Account settings</span>
+        </button>
         <button
           onClick={handleSavePrivacy}
           disabled={privacySaveStatus === 'saving'}
@@ -882,12 +909,60 @@ export const Settings = () => {
 
         <div className="bg-surface-card border border-surface-border rounded-3xl backdrop-blur-xl p-6">
           <h3 className="text-xl font-bold text-white mb-4 uppercase tracking-tight">Danger Zone</h3>
-          <div className="flex items-start gap-3 p-4 bg-red-500/5 border border-red-500/20 rounded-lg">
-            <Trash2 size={18} className="text-red-400 mt-0.5 shrink-0" />
-            <div>
-              <h4 className="text-red-400 font-bold text-sm uppercase tracking-widest mb-1">Delete Account</h4>
-              <p className="text-sm text-ink-muted">Account deletion is handled by our support team. Email <span className="text-ink-light">support@hers365.com</span> to request deletion.</p>
+          <div className="p-4 bg-red-500/5 border border-red-500/20 rounded-lg space-y-4">
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <Trash2 size={18} className="text-red-400 mt-0.5 shrink-0" />
+                <div>
+                  <h4 className="text-red-400 font-bold text-sm uppercase tracking-widest mb-1">Delete Account</h4>
+                  <p className="text-sm text-ink-muted">
+                    Permanently delete your HERS365 account and remove your personal profile, highlights, and combine data. This cannot be undone.
+                  </p>
+                </div>
+              </div>
+              {!deleteConfirmOpen && (
+                <button
+                  type="button"
+                  onClick={() => { setDeleteConfirmOpen(true); setDeleteError(null); }}
+                  className="shrink-0 px-4 py-2 bg-red-500/15 hover:bg-red-500/25 border border-red-500/40 text-red-300 rounded-lg font-bold uppercase tracking-widest text-xs transition-colors"
+                >
+                  Delete Account
+                </button>
+              )}
             </div>
+
+            {deleteConfirmOpen && (
+              <div className="pt-3 border-t border-red-500/20 space-y-3">
+                <p className="text-xs text-red-300 font-semibold">
+                  Type <span className="font-mono text-white">DELETE</span> below to permanently delete your account:
+                </p>
+                <input
+                  type="text"
+                  value={deleteConfirmText}
+                  onChange={e => setDeleteConfirmText(e.target.value)}
+                  placeholder="Type DELETE"
+                  className="w-full max-w-xs bg-surface-card border border-red-500/30 rounded-lg py-2 px-3 text-white text-sm"
+                />
+                {deleteError && <p className="text-xs text-red-400">{deleteError}</p>}
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={handleDeleteAccount}
+                    disabled={deletingAccount}
+                    className="px-4 py-2 bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white rounded-lg font-bold uppercase tracking-widest text-xs"
+                  >
+                    {deletingAccount ? 'Deleting…' : 'Confirm Delete'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setDeleteConfirmOpen(false); setDeleteConfirmText(''); setDeleteError(null); }}
+                    className="px-4 py-2 bg-white/5 hover:bg-white/10 text-ink-muted rounded-lg font-bold uppercase tracking-widest text-xs"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>

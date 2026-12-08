@@ -45,7 +45,7 @@ function generateCode(purpose: CodePurpose): string {
 }
 
 export type IssueCodeInput = {
-  playerId: number;
+  playerId?: number;
   parentId?: number;
   relationId?: number;
   channel: CodeChannel;
@@ -63,11 +63,15 @@ const gvc = guardianVerificationCodes;
 
 export async function issueCode(input: IssueCodeInput): Promise<IssueCodeResult> {
   const { playerId, parentId, relationId, channel, destination, purpose, metadata } = input;
+  const scopeCond =
+    playerId != null
+      ? and(eq(gvc.playerId, playerId), eq(gvc.purpose, purpose))
+      : and(eq(gvc.destination, destination), eq(gvc.purpose, purpose));
 
   const [lifetime] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(gvc)
-    .where(and(eq(gvc.playerId, playerId), eq(gvc.purpose, purpose)));
+    .where(scopeCond);
   if (lifetime.count >= LIFETIME_CAP_PER_PLAYER_PURPOSE) {
     return { ok: false, reason: 'lifetime_cap' };
   }
@@ -85,8 +89,7 @@ export async function issueCode(input: IssueCodeInput): Promise<IssueCodeResult>
     .from(gvc)
     .where(
       and(
-        eq(gvc.playerId, playerId),
-        eq(gvc.purpose, purpose),
+        scopeCond,
         eq(gvc.channel, channel),
         eq(gvc.used, false),
         gt(gvc.expiresAt, sql`now()`),
@@ -102,7 +105,7 @@ export async function issueCode(input: IssueCodeInput): Promise<IssueCodeResult>
   const [hourly] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(gvc)
-    .where(and(eq(gvc.playerId, playerId), eq(gvc.purpose, purpose), gt(gvc.createdAt, sql`now() - interval '1 hour'`)));
+    .where(and(scopeCond, gt(gvc.createdAt, sql`now() - interval '1 hour'`)));
   if (hourly.count >= HOURLY_CAP) {
     return { ok: false, reason: 'hourly_cap' };
   }
@@ -110,10 +113,13 @@ export async function issueCode(input: IssueCodeInput): Promise<IssueCodeResult>
   await db
     .update(gvc)
     .set({ used: true, consumedAt: sql`now()` })
-    .where(and(eq(gvc.playerId, playerId), eq(gvc.purpose, purpose), eq(gvc.channel, channel), eq(gvc.used, false)));
+    .where(and(scopeCond, eq(gvc.channel, channel), eq(gvc.used, false)));
 
   const code = generateCode(purpose);
-  const linkToken = purpose === 'link_consent' ? crypto.randomBytes(32).toString('base64url') : undefined;
+  const linkToken =
+    purpose === 'link_consent' || purpose === 'email_verify'
+      ? crypto.randomBytes(32).toString('base64url')
+      : undefined;
 
   await db.insert(gvc).values({
     playerId,
@@ -134,6 +140,7 @@ export async function issueCode(input: IssueCodeInput): Promise<IssueCodeResult>
 export type VerifyCodeInput = {
   linkToken?: string;
   playerId?: number;
+  destination?: string;
   purpose: CodePurpose;
   channel: CodeChannel;
   code: string;
@@ -144,10 +151,18 @@ export type VerifyCodeResult =
   | { ok: false; reason: 'not_found' | 'expired' | 'locked' | 'mismatch' | 'already_used' };
 
 export async function verifyCode(input: VerifyCodeInput): Promise<VerifyCodeResult> {
-  const { linkToken, playerId, purpose, channel, code } = input;
+  const { linkToken, playerId, destination, purpose, channel, code } = input;
 
   const where = linkToken
     ? and(eq(gvc.linkToken, linkToken), eq(gvc.purpose, purpose), eq(gvc.channel, channel))
+    : destination
+    ? and(
+        eq(gvc.destination, destination.toLowerCase().trim()),
+        eq(gvc.purpose, purpose),
+        eq(gvc.channel, channel),
+        eq(gvc.used, false),
+        gt(gvc.expiresAt, sql`now()`),
+      )
     : and(
         eq(gvc.playerId, playerId ?? -1),
         eq(gvc.purpose, purpose),
