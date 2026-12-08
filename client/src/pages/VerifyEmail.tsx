@@ -14,27 +14,40 @@ export function VerifyEmail() {
   const [params] = useSearchParams();
   const navigate  = useNavigate();
   const token = params.get('token');
+  const code = params.get('code');
+  const role = params.get('role');
   // Derive the missing-token error state during render so we never synchronously
   // setState from inside the effect — that pattern triggers a cascading render
   // and the react-compiler lint rule blocks it.
-  const [status, setStatus] = useState<'loading' | 'success' | 'error'>(token ? 'loading' : 'error');
-  const [message, setMessage] = useState(token ? '' : 'Verification link is missing a token. Check the link in your email.');
+  const hasVerifier = Boolean(token || code);
+  const [status, setStatus] = useState<'loading' | 'success' | 'error'>(hasVerifier ? 'loading' : 'error');
+  const [message, setMessage] = useState(hasVerifier ? '' : 'Verification link is missing a token. Check the link in your email.');
 
   useEffect(() => {
-    if (!token) return;
-    apiFetch('/api/auth/email/verify-email', {
-      method: 'POST',
-      body: JSON.stringify({ token }),
-    })
+    if (!hasVerifier) return;
+    const req = code
+      ? apiFetch('/api/auth/verify-code', {
+          method: 'POST',
+          body: JSON.stringify({ token: token ?? undefined, code, role: role ?? undefined }),
+        })
+      : apiFetch('/api/auth/email/verify-email', {
+          method: 'POST',
+          body: JSON.stringify({ token }),
+        });
+
+    req
       .then((res: any) => {
         setStatus('success');
-        setMessage(res.message || 'Email verified.');
+        setMessage(res.message || 'Your email is verified.');
       })
       .catch((err: unknown) => {
         setStatus('error');
         setMessage(errorMessage(err, 'Verification link is invalid or expired.'));
       });
-  }, [token]);
+  }, [hasVerifier, token, code, role]);
+
+  const successDest = role === 'coach' ? '/coach/dashboard' : role === 'parent' ? '/parent/dashboard' : '/';
+  const successLabel = role === 'coach' ? 'Go to Coach Portal' : role === 'parent' ? 'Go to Parent Portal' : 'Go to my profile';
 
   return (
     <div style={{
@@ -65,13 +78,13 @@ export function VerifyEmail() {
             <h1 style={{ fontSize: 22, fontWeight: 700, margin: '0 0 10px' }}>You're verified</h1>
             <p style={{ color: MUTED, fontSize: 15, margin: '0 0 28px' }}>{message}</p>
             <button
-              onClick={() => navigate('/')}
+              onClick={() => navigate(successDest)}
               style={{
                 background: FLAME, color: '#fff', border: 'none', borderRadius: 10,
                 padding: '12px 28px', fontSize: 15, fontWeight: 600, cursor: 'pointer', width: '100%',
               }}
             >
-              Go to my profile
+              {successLabel}
             </button>
           </>
         )}

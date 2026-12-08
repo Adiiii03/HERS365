@@ -542,12 +542,12 @@ router.get('/players/:id', async (req, res) => {
   }
 });
 
-// ─── Grid Feed (highlight reel of saved players) ─────────────────────────────
+// ─── Grid Feed (highlight reel of saved players, or all discoverable athletes with ?scope=all) ─
 
 router.get('/grid-feed', async (req, res) => {
   try {
     const coachId = coachUserId(req);
-    const { tier: tierFilter, limit, offset } = req.query as Record<string, string | undefined>;
+    const { tier: tierFilter, scope, limit, offset } = req.query as Record<string, string | undefined>;
 
     const limitNum = clampIntQuery(limit, { default: 20, min: 1, max: 50 });
     const offsetNum = clampIntQuery(offset, { default: 0, min: 0, max: 100000 });
@@ -564,18 +564,15 @@ router.get('/grid-feed', async (req, res) => {
       .from(schema.coachProspects)
       .where(and(...boardConditions));
 
-    if (boardRows.length === 0) {
-      return res.json({ total: 0, limit: limitNum, offset: offsetNum, feed: [] });
-    }
-
     const savedPlayerIds = boardRows.map(b => b.athleteId).filter((id): id is number => id != null);
     const tierByPlayer = new Map(boardRows.map(b => [b.athleteId!, b.tier]));
+    const includeAllDiscoverable = scope === 'all' && !tierFilter;
 
-    if (savedPlayerIds.length === 0) {
+    if (!includeAllDiscoverable && savedPlayerIds.length === 0) {
       return res.json({ total: 0, limit: limitNum, offset: offsetNum, feed: [] });
     }
 
-    const allHighlights = await db.select({
+    const rawHighlights = await db.select({
       id: schema.playerHighlights.id,
       playerId: schema.playerHighlights.playerId,
       videoUrl: schema.playerHighlights.videoUrl,
@@ -591,11 +588,21 @@ router.get('/grid-feed', async (req, res) => {
       playerState: schema.players.state,
       playerSchool: schema.players.school,
       profileImage: schema.players.profileImage,
+      preferences: schema.players.preferences,
     })
       .from(schema.playerHighlights)
       .innerJoin(schema.players, eq(schema.playerHighlights.playerId, schema.players.id))
-      .where(sql`${schema.playerHighlights.playerId} IN (${sql.join(savedPlayerIds.map(id => sql`${id}`), sql`, `)})`)
+      .where(
+        includeAllDiscoverable
+          ? eq(schema.players.status, 'active')
+          : sql`${schema.playerHighlights.playerId} IN (${sql.join(savedPlayerIds.map(id => sql`${id}`), sql`, `)})`,
+      )
       .orderBy(desc(schema.playerHighlights.createdAt));
+
+    const allHighlights = rawHighlights.filter((h) => {
+      const prefs = (h.preferences ?? {}) as Record<string, unknown>;
+      return prefs.coachDiscoverable !== false;
+    });
 
     const total = allHighlights.length;
     const paginated = allHighlights.slice(offsetNum, offsetNum + limitNum);

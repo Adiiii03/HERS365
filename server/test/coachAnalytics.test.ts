@@ -216,3 +216,49 @@ describe('GET /api/coach/players/:id — highlights (B6)', () => {
     expect(res.body.highlights).toEqual([]);
   });
 });
+
+describe('GET /api/coach/grid-feed', () => {
+  it('returns empty feed by default when board is empty, and returns discoverable drops on scope=all', async () => {
+    const coach = await makeCoach();
+    const visibleAthlete = await makeAthlete({ name: 'Grid Visible' });
+    const hiddenAthlete = await makeAthlete({
+      name: 'Grid Hidden',
+      preferences: { coachDiscoverable: false },
+    });
+
+    await db.insert(schema.playerHighlights).values([
+      {
+        playerId: visibleAthlete.id,
+        videoUrl: '/grid-videos/retro-clip-1.mp4',
+        title: 'Retro Clip 1',
+        category: 'highlight',
+      },
+      {
+        playerId: hiddenAthlete.id,
+        videoUrl: '/grid-videos/hidden-clip.mp4',
+        title: 'Hidden Clip',
+        category: 'highlight',
+      },
+    ]);
+
+    const emptyRes = await request(app)
+      .get('/api/coach/grid-feed')
+      .set('Authorization', `Bearer ${tokenFor(coach, 'coach')}`);
+    expect(emptyRes.status).toBe(200);
+    expect(emptyRes.body.feed).toEqual([]);
+
+    const allRes = await request(app)
+      .get('/api/coach/grid-feed?scope=all')
+      .set('Authorization', `Bearer ${tokenFor(coach, 'coach')}`);
+    expect(allRes.status).toBe(200);
+    expect(allRes.body.feed).toHaveLength(1);
+    expect(allRes.body.feed[0]).toMatchObject({
+      videoUrl: '/grid-videos/retro-clip-1.mp4',
+      title: 'Retro Clip 1',
+      player: {
+        id: visibleAthlete.id,
+        name: 'Grid Visible',
+      },
+    });
+  });
+});

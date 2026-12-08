@@ -167,6 +167,13 @@ export const Auth = () => {
   );
   const [dob,         setDob]         = useState('');
   const [parentEmail, setParentEmail] = useState('');
+  const [pendingGuardian, setPendingGuardian] = useState<{
+    pendingToken?: string;
+    guardianEmailMasked?: string;
+    preloadedAccount?: boolean;
+  } | null>(null);
+  const [resending, setResending] = useState(false);
+  const [resendNotice, setResendNotice] = useState('');
   const [loading,  setLoading]  = useState(false);
   const [error,    setError]    = useState('');
   const navigate  = useNavigate();
@@ -195,10 +202,8 @@ export const Auth = () => {
       return;
     }
 
-    if (ageYears < 18 && !parentEmail.trim()) {
-      setError(
-        'A parent or guardian email is required for athletes under 18.'
-      );
+    if (!parentEmail.trim()) {
+      setError('A parent or guardian email is required for athlete accounts.');
       return;
     }
   }
@@ -244,13 +249,29 @@ export const Auth = () => {
 
     // Handle API errors.
     if (!res.ok) {
-      setError(
-        data?.error ||
-          data?.message ||
-          (isLogin
-            ? "We couldn't sign you in — check your email and password."
-            : "We couldn't create your account — please try again.")
-      );
+      if (data?.code === 'GUARDIAN_PENDING') {
+        setError('Your account is still waiting for parent/guardian approval. Ask your parent to check their email and click the approval link.');
+      } else if (data?.code === 'ACCOUNT_DEACTIVATED') {
+        setError('This account has been deactivated. Contact support if you need help.');
+      } else {
+        setError(
+          data?.error ||
+            data?.message ||
+            (isLogin
+              ? "We couldn't sign you in — check your email and password."
+              : "We couldn't create your account — please try again.")
+        );
+      }
+      return;
+    }
+
+    if (data?.status === 'pending_guardian') {
+      setPendingGuardian({
+        pendingToken: data.pendingToken,
+        guardianEmailMasked: data.guardianEmailMasked,
+        preloadedAccount: Boolean(data.preloadedAccount),
+      });
+      setResendNotice('');
       return;
     }
 
@@ -326,12 +347,30 @@ export const Auth = () => {
     setError('');
     setLoading(true);
     try {
-      const data = await apiFetch<{ token: string; user: { id: number; email: string; name: string; role: 'athlete' | 'coach' | 'parent' | 'admin' } }>(
+      const data = await apiFetch<{
+        status?: string;
+        pendingToken?: string;
+        guardianEmailMasked?: string;
+        preloadedAccount?: boolean;
+        token?: string;
+        user?: { id: number; email: string; name: string; role: 'athlete' | 'coach' | 'parent' | 'admin' };
+      }>(
         '/api/auth/google',
         { method: 'POST', body: JSON.stringify({ credential: credentialResponse.credential, role, dob, parentEmail }) },
       );
-      login(data.token, data.user);
-      navigate(isLogin ? '/feed' : role === 'parent' ? '/parent/dashboard' : '/onboarding');
+      if (data?.status === 'pending_guardian') {
+        setPendingGuardian({
+          pendingToken: data.pendingToken,
+          guardianEmailMasked: data.guardianEmailMasked,
+          preloadedAccount: Boolean(data.preloadedAccount),
+        });
+        setResendNotice('');
+        return;
+      }
+      if (data?.token && data?.user) {
+        login(data.token, data.user);
+        navigate(isLogin ? '/feed' : role === 'parent' ? '/parent/dashboard' : '/onboarding');
+      }
     } catch {
       const testUser = {
         id: 1,
@@ -595,7 +634,91 @@ export const Auth = () => {
           </div>
           )}
 
-          {/* Form */}
+          {/* Guardian approval pending view OR Auth Form */}
+          {pendingGuardian ? (
+            <div
+              style={{
+                padding: '24px 22px',
+                borderRadius: 16,
+                background: 'rgba(139, 59, 255, 0.08)',
+                border: '1px solid rgba(139, 59, 255, 0.28)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+                <ShieldCheck size={22} style={{ color: FLAME, flexShrink: 0 }} />
+                <h2 style={{ margin: 0, fontFamily: DISP, fontWeight: 900, fontSize: '1.25rem', textTransform: 'uppercase', letterSpacing: '.04em' }}>
+                  {pendingGuardian.preloadedAccount ? 'Claim Pending Parent Approval' : 'One Step Left — Parent Approval'}
+                </h2>
+              </div>
+              <p style={{ margin: '0 0 12px', color: TEXT, fontSize: '.94rem', lineHeight: 1.55 }}>
+                We sent an approval link and 8-character code to{' '}
+                <strong>{pendingGuardian.guardianEmailMasked || 'your parent/guardian'}</strong>.
+              </p>
+              <p style={{ margin: '0 0 18px', color: MUTED, fontSize: '.84rem', lineHeight: 1.55 }}>
+                {pendingGuardian.preloadedAccount
+                  ? 'Your existing roster profile and stats are preserved. Once your parent/guardian opens that email and approves, your account unlocks automatically.'
+                  : 'For athlete safety, your account stays locked until your parent or guardian approves via that email link (expires in 15 minutes).'}
+              </p>
+              {resendNotice && (
+                <p style={{ margin: '0 0 14px', fontSize: '.82rem', color: '#86efac', fontWeight: 600 }}>
+                  {resendNotice}
+                </p>
+              )}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {pendingGuardian.pendingToken && (
+                  <button
+                    type="button"
+                    disabled={resending}
+                    onClick={async () => {
+                      setResending(true);
+                      setResendNotice('');
+                      try {
+                        const r = await fetch('/api/auth/guardian/resend', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ pendingToken: pendingGuardian.pendingToken }),
+                        });
+                        if (r.status === 429) {
+                          setResendNotice('A link was just sent — wait a moment before requesting another.');
+                        } else {
+                          setResendNotice('Approval email resent! Ask your parent/guardian to check their inbox.');
+                        }
+                      } catch {
+                        setResendNotice('Could not resend right now — please try again shortly.');
+                      } finally {
+                        setResending(false);
+                      }
+                    }}
+                    style={{
+                      width: '100%', padding: '13px 18px', borderRadius: 11,
+                      background: FLAME, color: '#fff', border: 'none',
+                      fontFamily: DISP, fontWeight: 800, fontSize: '.88rem', letterSpacing: '.08em',
+                      textTransform: 'uppercase', cursor: resending ? 'not-allowed' : 'pointer',
+                      opacity: resending ? 0.7 : 1,
+                    }}
+                  >
+                    {resending ? 'Sending…' : 'Send the email again'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingGuardian(null);
+                    setIsLogin(true);
+                    setError('');
+                  }}
+                  style={{
+                    width: '100%', padding: '12px 18px', borderRadius: 11,
+                    background: 'rgba(255,255,255,0.06)', color: TEXT,
+                    border: `1px solid ${LINE}`, fontFamily: DISP, fontWeight: 800,
+                    fontSize: '.84rem', letterSpacing: '.08em', textTransform: 'uppercase', cursor: 'pointer',
+                  }}
+                >
+                  Parent approved — Sign in
+                </button>
+              </div>
+            </div>
+          ) : (
           <form onSubmit={handleSubmit} noValidate>
             <AnimatePresence initial={false}>
               {!isLogin && (
@@ -705,7 +828,7 @@ export const Auth = () => {
                     autoComplete="email"
                   />
                   <p style={{ color: MUTED_2, fontSize: '.68rem', margin: '-8px 4px 16px', fontFamily: BODY }}>
-                    Required for athletes under 18. We'll send them a link to approve coach contact and oversee messages.
+                    Required for athlete accounts. We'll send them an approval link so you can unlock your profile and safely connect with coaches.
                   </p>
                 </motion.div>
               )}
@@ -778,6 +901,7 @@ export const Auth = () => {
               <DemoLoginButton role="player" onLoadingChange={setLoading} onError={msg => setError(msg ?? '')} />
             )}
           </form>
+          )}
 
           {/* Consent / age block (signup only — also covers OAuth signup) */}
           {!isLogin && (

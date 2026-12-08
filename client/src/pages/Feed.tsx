@@ -42,6 +42,7 @@ interface PostData {
   time: string;
   content: string;
   image?: string;
+  videoUrl?: string;
   likes: string;
   comments: string;
   highlights: boolean;
@@ -431,8 +432,29 @@ const PostCard = ({
           {post.content}
         </p>
 
-        {/* ── Highlight thumbnail (placeholder + Play overlay — never real media) ── */}
-        {post.image && (
+        {/* ── Video / Highlight media ── */}
+        {post.videoUrl ? (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              position: 'relative',
+              borderRadius: 16,
+              overflow: 'hidden',
+              border: `1px solid ${hovered ? 'rgba(139, 59, 255,0.3)' : LINE}`,
+              marginBottom: 16,
+              background: '#000',
+              transition: 'border-color .4s',
+            }}
+          >
+            <video
+              src={post.videoUrl}
+              controls
+              playsInline
+              preload="metadata"
+              style={{ width: '100%', maxHeight: 420, display: 'block', objectFit: 'cover' }}
+            />
+          </div>
+        ) : post.image && (
           <div
             style={{
               position: 'relative',
@@ -812,6 +834,7 @@ export const Feed = () => {
             time: p.createdAt ? timeAgo(p.createdAt) : '',
             content: p.content || '',
             image: p.mediaType === 'image' ? p.mediaUrl : undefined,
+            videoUrl: p.mediaType === 'video' ? p.mediaUrl : undefined,
             likes: fmtCount(p.likes ?? 0),
             comments: fmtCount(p.comments ?? 0),
             highlights: p.mediaType === 'video' || p.category === 'game',
