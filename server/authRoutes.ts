@@ -7,7 +7,13 @@ import * as auth from './auth';
 import jwt from 'jsonwebtoken';
 import { blocklistToken } from './redis';
 import { recordCoachEvent } from './lib/coachEvents';
-import { createPendingAthlete, guardianFailureResponse } from './lib/guardianRegistration';
+import {
+  claimExistingPendingAthlete,
+  createPendingAthlete,
+  guardianFailureResponse,
+} from './lib/guardianRegistration';
+import { issueCode, verifyCode } from './lib/verificationCodes';
+import { sendAccountVerificationCodeEmail, sendWelcomeEmail } from './email';
 import { isRegistrationEnabled } from './lib/registration';
 import { makeLimiterStore } from './lib/limiterStore';
 import {
@@ -203,6 +209,41 @@ function athleteStatusRefusal(user: FoundUser, res: any): boolean {
   return true;
 }
 
+async function dispatchSignupVerificationAndWelcome(opts: {
+  email: string;
+  name: string;
+  role: 'parent' | 'coach';
+  parentId?: number;
+  entityId: number;
+}) {
+  const { email, name, role, parentId, entityId } = opts;
+  try {
+    const issued = await issueCode({
+      parentId,
+      channel: 'email',
+      destination: email,
+      purpose: 'email_verify',
+      metadata: { role, entityId },
+    });
+    if (issued.ok && typeof sendAccountVerificationCodeEmail === 'function') {
+      const verifyUrl = `${process.env.FRONTEND_URL || 'http://localhost:5173'}/verify-email?token=${issued.linkToken ?? ''}&code=${issued.code}&role=${role}`;
+      sendAccountVerificationCodeEmail(email, {
+        name,
+        role,
+        code: issued.code,
+        verifyUrl,
+      }).catch((err) => console.error(`[auth/register] verification code email failed (${role}):`, err));
+    }
+  } catch (err) {
+    console.error(`[auth/register] issueCode failed (${role}):`, err);
+  }
+
+  if (typeof sendWelcomeEmail === 'function') {
+    sendWelcomeEmail(email, name, role)
+      .catch((err) => console.error(`[auth/register] welcome email failed (${role}):`, err));
+  }
+}
+
 // ─── POST /api/auth/register ──────────────────────────────────────────────────
 
 router.post('/register', requireRegistrationEnabled, registerLimiter, async (req, res) => {
@@ -230,27 +271,45 @@ router.post('/register', requireRegistrationEnabled, registerLimiter, async (req
 
   const normalEmail = (email as string).toLowerCase().trim();
 
-  const existing = await findUserByEmail(normalEmail, userRole);
-  if (existing) {
-    if (existing.passwordHash === null && userRole === 'athlete') {
+  if (userRole === 'athlete') {
+    const [existingPlayer] = await db.select().from(schema.players).where(eq(schema.players.email, normalEmail)).limit(1);
+    try {
       const passwordHash = await auth.hashPassword(password as string);
-      await db.update(schema.players).set({
-        passwordHash,
-        status: 'active',
-        emailVerified: true,
-        name: existing.name || (name as string) || 'Athlete',
-        dob: dob ? new Date(dob as string) : undefined,
-      }).where(eq(schema.players.id, existing.id));
-      const session = await issueSession(res, existing.id, 'athlete');
-      return res.status(200).json({ ...session, user: { id: existing.id, email: normalEmail, name: existing.name || name, role: 'athlete' } });
-    }
-    return res.status(409).json({ error: 'An account with that email already exists' });
-  }
 
-  try {
-    const passwordHash = await auth.hashPassword(password as string);
+      if (existingPlayer) {
+        const canClaimPreloaded = existingPlayer.passwordHash === null;
+        const canResumePending =
+          existingPlayer.status === 'pending_guardian' &&
+          !!existingPlayer.passwordHash &&
+          await auth.comparePassword(password as string, existingPlayer.passwordHash);
 
-    if (userRole === 'athlete') {
+        if (!canClaimPreloaded && !canResumePending) {
+          return res.status(409).json({ error: 'An account with that email already exists' });
+        }
+
+        const result = await claimExistingPendingAthlete(existingPlayer, {
+          email: normalEmail,
+          passwordHash: existingPlayer.passwordHash ?? passwordHash,
+          name: name as string,
+          dob,
+          guardianEmail: rawGuardianEmail,
+          guardianPhone: typeof guardianPhone === 'string' ? guardianPhone : null,
+          relationship: typeof relationship === 'string' ? relationship : null,
+          signupIp: req.ip ?? null,
+          signupUserAgent: req.get('user-agent') ?? null,
+        });
+        if (!result.ok) {
+          const { status, body } = guardianFailureResponse(result);
+          return res.status(status).json(body);
+        }
+        return res.status(202).json({
+          status: 'pending_guardian',
+          pendingToken: result.pendingToken,
+          guardianEmailMasked: result.guardianEmailMasked,
+          preloadedAccount: true,
+        });
+      }
+
       const result = await createPendingAthlete({
         email: normalEmail,
         passwordHash,
@@ -271,8 +330,19 @@ router.post('/register', requireRegistrationEnabled, registerLimiter, async (req
         pendingToken: result.pendingToken,
         guardianEmailMasked: result.guardianEmailMasked,
       });
+    } catch (err: any) {
+      console.error('[auth/register]', err);
+      return res.status(500).json({ error: 'Registration failed' });
     }
+  }
 
+  const existing = await findUserByEmail(normalEmail, userRole);
+  if (existing) {
+    return res.status(409).json({ error: 'An account with that email already exists' });
+  }
+
+  try {
+    const passwordHash = await auth.hashPassword(password as string);
     let userId: number;
 
     if (userRole === 'coach') {
@@ -286,15 +356,34 @@ router.post('/register', requireRegistrationEnabled, registerLimiter, async (req
         verificationRequestedAt: new Date(),
       }).returning({ id: schema.coaches.id });
       userId = row.id;
+
+      await dispatchSignupVerificationAndWelcome({
+        email: normalEmail,
+        name: name as string,
+        role: 'coach',
+        entityId: userId,
+      });
     } else {
       const [row] = await db.insert(schema.parents).values({
         email: normalEmail, passwordHash, name: name as string,
       }).returning({ id: schema.parents.id });
       userId = row.id;
+
+      await dispatchSignupVerificationAndWelcome({
+        email: normalEmail,
+        name: name as string,
+        role: 'parent',
+        parentId: userId,
+        entityId: userId,
+      });
     }
 
     const session = await issueSession(res, userId, userRole);
-    res.status(201).json({ ...session, user: { id: userId, email: normalEmail, name, role: userRole } });
+    res.status(201).json({
+      ...session,
+      user: { id: userId, email: normalEmail, name, role: userRole },
+      emailVerificationRequired: true,
+    });
   } catch (err: any) {
     console.error('[auth/register]', err);
     res.status(500).json({ error: 'Registration failed' });
@@ -375,11 +464,20 @@ router.post('/coach/register', requireRegistrationEnabled, registerLimiter, asyn
       verificationRequestedAt: new Date(),
       verificationNote: verificationNote ?? undefined,
     }).returning({ id: schema.coaches.id });
+
+    await dispatchSignupVerificationAndWelcome({
+      email: normalEmail,
+      name: name as string,
+      role: 'coach',
+      entityId: row.id,
+    });
+
     const session = await issueSession(res, row.id, 'coach');
     res.status(201).json({
       ...session,
       user: { id: row.id, email: normalEmail, name, role: 'coach', verifiedStatus: false },
       pendingVerification: true,
+      emailVerificationRequired: true,
     });
   } catch (err: any) {
     console.error('[auth/coach/register]', err);
@@ -599,6 +697,80 @@ router.post('/change-password', auth.requireAuth, async (req, res) => {
   } catch (err) {
     console.error('[auth/change-password]', err);
     res.status(500).json({ error: 'Failed to update password' });
+  }
+});
+
+// ─── POST /api/auth/verify-code ───────────────────────────────────────────────
+router.post('/verify-code', loginLimiter, async (req, res) => {
+  const { email, code, token, role } = req.body ?? {};
+  if (!code || typeof code !== 'string') {
+    return res.status(400).json({ error: 'code is required' });
+  }
+  if (!token && (!email || typeof email !== 'string')) {
+    return res.status(400).json({ error: 'email or token is required' });
+  }
+
+  try {
+    const result = await verifyCode({
+      linkToken: typeof token === 'string' && token ? token : undefined,
+      destination: typeof email === 'string' && email ? email.toLowerCase().trim() : undefined,
+      purpose: 'email_verify',
+      channel: 'email',
+      code: code.trim().toUpperCase(),
+    });
+
+    if (!result.ok) {
+      if (result.reason === 'expired' || result.reason === 'already_used') {
+        return res.status(410).json({ error: 'Verification code expired or already used' });
+      }
+      if (result.reason === 'locked') {
+        return res.status(423).json({ error: 'Too many invalid attempts — request a new code' });
+      }
+      return res.status(400).json({ error: 'Invalid verification code' });
+    }
+
+    const verifiedEmail = result.row.destination.toLowerCase();
+    const metaRole = ((result.row.metadata as Record<string, unknown> | null)?.role as string | undefined) ?? role;
+
+    if (metaRole === 'parent' || result.row.parentId != null) {
+      await db.update(schema.parents).set({ emailVerified: true }).where(eq(schema.parents.email, verifiedEmail));
+    } else if (metaRole === 'athlete' || result.row.playerId != null) {
+      await db.update(schema.players).set({ emailVerified: true }).where(eq(schema.players.email, verifiedEmail));
+    }
+
+    res.json({ verified: true, email: verifiedEmail, role: metaRole ?? null });
+  } catch (err) {
+    console.error('[auth/verify-code]', err);
+    res.status(500).json({ error: 'Verification failed' });
+  }
+});
+
+// ─── POST /api/auth/resend-verification-code ──────────────────────────────────
+router.post('/resend-verification-code', registerLimiter, async (req, res) => {
+  const { email, role } = req.body ?? {};
+  if (!email || typeof email !== 'string') {
+    return res.status(400).json({ error: 'email is required' });
+  }
+  const normalEmail = email.toLowerCase().trim();
+  const targetRole = (role === 'coach' || role === 'parent' || role === 'athlete') ? role : 'parent';
+
+  try {
+    const found = await findUserByEmail(normalEmail, targetRole);
+    if (!found) {
+      return res.json({ sent: true });
+    }
+
+    await dispatchSignupVerificationAndWelcome({
+      email: normalEmail,
+      name: found.name || 'User',
+      role: targetRole === 'coach' ? 'coach' : 'parent',
+      parentId: targetRole === 'parent' ? found.id : undefined,
+      entityId: found.id,
+    });
+    res.json({ sent: true });
+  } catch (err) {
+    console.error('[auth/resend-verification-code]', err);
+    res.status(500).json({ error: 'Failed to resend verification code' });
   }
 });
 

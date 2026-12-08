@@ -336,36 +336,26 @@ export const Subscription = () => {
 
                 {/* CTA */}
                 {isNativePlatform && plan.price > 0 ? (
-                  <motion.button
-                    whileTap={{ scale: 0.96 }}
-                    onClick={() => window.open('https://hers365.vercel.app/subscribe', '_system')}
+                  <div
                     style={{
                       width: '100%',
                       padding: '13px 20px',
                       borderRadius: 10,
-                      border: isPro ? 'none' : `1px solid ${LINE}`,
-                      background: isPro ? FLAME : 'rgba(167,139,250,0.12)',
-                      color: '#fff',
+                      border: `1px solid ${LINE}`,
+                      background: 'rgba(255,255,255,0.04)',
+                      color: MUTED,
                       fontFamily: DISP,
-                      fontWeight: 800,
-                      fontSize: '0.9rem',
+                      fontWeight: 700,
+                      fontSize: '0.78rem',
                       letterSpacing: '0.06em',
                       textTransform: 'uppercase',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: 2,
-                      boxShadow: isPro ? '0 8px 24px rgba(139, 59, 255,.35)' : 'none',
-                      transition: 'box-shadow 0.2s',
+                      textAlign: 'center',
                     }}
                   >
-                    <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      Subscribe at hers365.com<ArrowRight size={15} />
-                    </span>
-                    <span style={{ fontSize: '0.62rem', fontWeight: 600, letterSpacing: '0.08em', opacity: 0.8 }}>Opens in Safari</span>
-                  </motion.button>
+                    {authUser?.subscriptionTier === plan.tierLevel
+                      ? 'Current Membership'
+                      : 'Included with Membership'}
+                  </div>
                 ) : (
                   <motion.button
                     whileTap={{ scale: 0.96 }}

@@ -12,6 +12,7 @@ import { makeAthlete } from './helpers/fixtures';
 vi.mock('../email', () => ({
   sendGuardianConsentEmail: vi.fn(async () => ({ success: true })),
   sendEmail: vi.fn(async () => ({ success: true })),
+  sendWelcomeEmail: vi.fn(async () => ({ success: true })),
 }));
 
 const app = createApp();

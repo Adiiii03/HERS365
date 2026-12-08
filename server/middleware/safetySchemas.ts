@@ -219,7 +219,7 @@ export const uploadVideoPresignBody = z.object({
 
 // ─── Coach scouting-board mutations ─────────────────────────────────────────
 
-const tier = z.enum(['top-target', 'watching', 'offered']);
+const tier = z.enum(['top-target', 'watching', 'offered', 'committed']);
 const stringList = (max: number) => z.array(z.string().trim().min(1).max(64)).max(max);
 
 export const coachPlayerSaveBody = z.object({

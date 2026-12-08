@@ -336,12 +336,34 @@ export function CoachPlayerProfile() {
             <div>
               <h3 className="font-display uppercase tracking-tight text-xl font-semibold text-ink mb-6">Combine Measurements</h3>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {player.combineStats && Object.entries(player.combineStats).map(([key, value]) => (
-                  <div key={key} className="bg-surface-hover rounded-lg p-4">
-                    <div className="text-ink-muted mb-1 capitalize">{key.replace(/([A-Z])/g, ' $1')}</div>
-                    <div className="text-xl font-semibold text-ink">{value || 'N/A'}</div>
-                  </div>
-                ))}
+                {player.combineStats && Object.entries(player.combineStats)
+                  .filter(([key]) => key !== 'verified')
+                  .map(([key, raw]) => {
+                    const entry: unknown = raw;
+                    const isTagged =
+                      entry !== null &&
+                      typeof entry === 'object' &&
+                      'value' in (entry as Record<string, unknown>);
+                    const displayValue = isTagged
+                      ? (entry as { value: string | number | null }).value
+                      : (entry as string | number | null | undefined);
+                    const source = isTagged
+                      ? (entry as { source?: string | null }).source
+                      : null;
+                    return (
+                      <div key={key} className="bg-surface-hover rounded-lg p-4">
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <span className="text-ink-muted capitalize">{key.replace(/([A-Z])/g, ' $1')}</span>
+                          {source && (
+                            <span className="text-[11px] uppercase tracking-wider text-ink-muted">
+                              {source.replace('_', ' ')}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xl font-semibold text-ink">{displayValue || 'N/A'}</div>
+                      </div>
+                    );
+                  })}
               </div>
             </div>
           )}

@@ -12,7 +12,12 @@ import * as schema from './schema';
 import { sendPasswordResetEmail, sendVerificationEmail } from './email';
 import * as auth from './auth';
 import { isRegistrationEnabled } from './lib/registration';
-import { createPendingAthlete, guardianFailureResponse, maskEmail } from './lib/guardianRegistration';
+import {
+  claimExistingPendingAthlete,
+  createPendingAthlete,
+  guardianFailureResponse,
+  maskEmail,
+} from './lib/guardianRegistration';
 import { validateAthleteSignup } from './lib/athleteGate';
 import { issueCode, verifyCode, hashCode, type CodePurpose } from './lib/verificationCodes';
 import { makeLimiterStore } from './lib/limiterStore';
@@ -169,14 +174,27 @@ router.post('/register', requireRegistrationEnabled, registerLimiter, async (req
     if (existing.length > 0) {
       if (existing[0].passwordHash === null) {
         const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
-        await db.update(schema.players).set({
+        const claimResult = await claimExistingPendingAthlete(existing[0], {
+          email: normalizedEmail,
           passwordHash,
-          status: 'active',
-          emailVerified: true,
-          name: existing[0].name || name || 'Athlete',
-          dob: dob ? new Date(dob) : undefined,
-        }).where(eq(schema.players.id, existing[0].id));
-        return res.status(200).json({ status: 'active', message: 'Account claimed successfully', user: { id: existing[0].id, email: normalizedEmail, name: existing[0].name || name, role: 'athlete' } });
+          name: name || existing[0].name || email.split('@')[0],
+          dob,
+          guardianEmail: rawGuardianEmail,
+          guardianPhone: typeof guardianPhone === 'string' ? guardianPhone : null,
+          emailVerified: false,
+          signupIp: req.ip ?? null,
+          signupUserAgent: req.get('user-agent') ?? null,
+        });
+        if (!claimResult.ok) {
+          const { status, body } = guardianFailureResponse(claimResult);
+          return res.status(status).json(body);
+        }
+        return res.status(202).json({
+          status: 'pending_guardian',
+          pendingToken: claimResult.pendingToken,
+          guardianEmailMasked: claimResult.guardianEmailMasked,
+          preloadedAccount: true,
+        });
       }
       // Enumeration defense (PRD section 7 item 15): respond exactly like a
       // fresh signup instead of a distinct 409, and notify the real owner via

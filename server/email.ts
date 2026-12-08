@@ -101,13 +101,59 @@ export async function sendVerificationEmail(to: string, token: string) {
   });
 }
 
-export async function sendWelcomeEmail(to: string, name: string) {
+export async function sendAccountVerificationCodeEmail(
+  to: string,
+  opts: { name: string; role: 'athlete' | 'parent' | 'coach'; code: string; verifyUrl: string },
+) {
+  const { name, role, code, verifyUrl } = opts;
+  const roleLabel = role === 'coach' ? 'Coach' : role === 'parent' ? 'Parent / Guardian' : 'Athlete';
   return sendEmail({
     to,
-    subject: 'Welcome to H.E.R.S.365!',
+    subject: `Your H.E.R.S.365 ${roleLabel} verification code: ${code}`,
     html: `
-      <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto;">
-        <h1 style="color: #7c3aed;">🏈 Welcome to H.E.R.S.365, ${name}!</h1>
+      <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; background: #0f0f0f; padding: 32px; border-radius: 12px;">
+        <h1 style="color: #A66BFF; font-size: 24px; margin-bottom: 8px;">H.E.R.S.365</h1>
+        <h2 style="color: #ffffff; font-size: 20px; margin-bottom: 16px;">Verify your ${roleLabel} email</h2>
+        <p style="color: #aaaaaa; margin-bottom: 16px;">
+          Hi ${name}, thanks for signing up as a ${roleLabel} on HERS365. Use the verification code below or click the button to confirm your email address:
+        </p>
+        <p style="color: #ffffff; font-size: 28px; letter-spacing: 4px; font-weight: bold; margin: 16px 0;">${code}</p>
+        <a href="${verifyUrl}" style="display: inline-block; background: #8B3BFF; color: white; padding: 14px 28px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 16px; margin-bottom: 24px;">
+          Verify Email
+        </a>
+        <p style="color: #666666; font-size: 12px; margin-top: 24px;">
+          This code expires in 15 minutes and works once. If you did not sign up, ignore this email.
+        </p>
+      </div>
+    `,
+  });
+}
+
+export async function sendWelcomeEmail(
+  to: string,
+  name: string,
+  role: 'athlete' | 'parent' | 'coach' = 'athlete',
+) {
+  const roleCopy =
+    role === 'coach'
+      ? `
+        <p>Your Coach Portal account is active and under verification review by our team.</p>
+        <ul>
+          <li>Search verified athletes by position, grad year, and combine metrics</li>
+          <li>Organize recruits on your Scouting Board</li>
+          <li>Send parent-approved recruiting messages once verified</li>
+        </ul>
+      `
+      : role === 'parent'
+      ? `
+        <p>Your Parent / Guardian account is ready — you're in control of your daughter's recruiting journey.</p>
+        <ul>
+          <li>Review and approve coach contact requests</li>
+          <li>Manage your child's profile visibility and safety controls</li>
+          <li>Stay updated on recruiting activity</li>
+        </ul>
+      `
+      : `
         <p>You're now part of the premier platform for female athletes.</p>
         <ul>
           <li>📊 Track your rankings and stats</li>
@@ -115,6 +161,15 @@ export async function sendWelcomeEmail(to: string, name: string) {
           <li>💰 Build your NIL brand</li>
           <li>🏋️ Personalized training plans</li>
         </ul>
+      `;
+
+  return sendEmail({
+    to,
+    subject: 'Welcome to H.E.R.S.365!',
+    html: `
+      <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto;">
+        <h1 style="color: #7c3aed;">🏈 Welcome to H.E.R.S.365, ${name}!</h1>
+        ${roleCopy}
         <p>Let's get started!</p>
       </div>
     `,

@@ -6,7 +6,8 @@ import { db } from '../db';
 import * as schema from '../schema';
 import { issueCode, verifyCode } from '../lib/verificationCodes';
 import { appendConsentAudit } from '../lib/auditChain';
-import { sendGuardianConsentEmail } from '../email';
+import * as emailService from '../email';
+const { sendGuardianConsentEmail } = emailService;
 import { makeLimiterStore } from '../lib/limiterStore';
 
 export const guardianRouter = express.Router();
@@ -218,6 +219,24 @@ guardianRouter.post('/verify', verifyLimiter, async (req, res) => {
       if (selfApproval) auditRows.push({ ...auditBase, action: 'self_approval_flagged' });
       await appendConsentAudit(tx, auditRows);
     });
+
+    try {
+      if (Object.prototype.hasOwnProperty.call(emailService, 'sendWelcomeEmail') && typeof emailService.sendWelcomeEmail === 'function') {
+        const activatedPlayer = await db.query.players.findFirst({
+          where: eq(schema.players.id, playerId),
+        });
+        if (activatedPlayer?.email) {
+          emailService.sendWelcomeEmail(activatedPlayer.email, activatedPlayer.name, 'athlete')
+            .catch(() => console.error('[guardian/verify] athlete welcome email failed'));
+        }
+        if (parent?.email && !existingParent) {
+          emailService.sendWelcomeEmail(parent.email, parent.name, 'parent')
+            .catch(() => console.error('[guardian/verify] parent welcome email failed'));
+        }
+      }
+    } catch {
+      // Partial module mocks in unit tests may omit sendWelcomeEmail
+    }
 
     return res.json({ activated: true });
   } catch (err) {

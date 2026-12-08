@@ -102,6 +102,9 @@ export const combineStats = pgTable('combine_stats', {
   vertical: text('vertical'),
   broadJump: text('broad_jump'),
   threeCone: text('three_cone'),
+  source: text('source').default('self_reported'),
+  recordedAt: timestamp('recorded_at').default(sql`now()`),
+  verified: boolean('verified').default(false),
 });
 
 export const gameStats = pgTable('game_stats', {
@@ -280,10 +283,14 @@ export const playerHighlights = pgTable('player_highlights', {
   playerId: integer('player_id').references(() => players.id),
   videoUrl: text('video_url'),
   thumbnailUrl: text('thumbnail_url'),
+  title: text('title'),
+  description: text('description'),
   category: text('category'),
   season: text('season'),
   annotations: jsonb('annotations').default([]),
   clipSettings: jsonb('clip_settings'), // { start, end, originalVideoId }
+  viewCount: integer('view_count').default(0),
+  likeCount: integer('like_count').default(0),
   createdAt: timestamp('created_at').default(sql`now()`),
 });
 

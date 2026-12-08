@@ -134,6 +134,13 @@
       "when": 1791174760532,
       "tag": "0018_solid_robin_chapel",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796166000000,
+      "tag": "0019_coach_portal_data_contract",
+      "breakpoints": true
     }
   ]
 }
