@@ -381,6 +381,10 @@ router.get('/posts', optionalAuth, async (req: Request, res: Response, next: Nex
     if (!authUser(req) && !publicAthleteDiscoveryEnabled()) {
       return res.status(401).json({ error: 'Authentication required' });
     }
+    const mediaType =
+      typeof req.query.mediaType === 'string' && req.query.mediaType.trim()
+        ? req.query.mediaType.trim()
+        : null;
     const allPosts = await db
       .select({
         id: schema.posts.id,
@@ -400,6 +404,7 @@ router.get('/posts', optionalAuth, async (req: Request, res: Response, next: Nex
       })
       .from(schema.posts)
       .leftJoin(schema.players, eq(schema.posts.playerId, schema.players.id))
+      .where(mediaType ? eq(schema.posts.mediaType, mediaType) : undefined)
       .orderBy(desc(schema.posts.createdAt))
       .limit(50);
     res.json(allPosts);

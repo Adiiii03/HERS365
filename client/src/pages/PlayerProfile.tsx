@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { MapPin, CheckCircle2, MessageSquare, ArrowLeft, Loader2, UserPlus, UserCheck } from 'lucide-react';
+import { apiFetch } from '../lib/api';
 
 interface Player {
   id: number;
@@ -50,24 +51,16 @@ export const PlayerProfile = () => {
         return;
       }
       try {
-        const res = await fetch(`/api/athletes/${playerId}`);
-        if (res.ok) {
-          const data = await res.json();
-          if (data) setPlayer(data.data ?? data);
-          else setNotFound(true);
-        } else {
-          setNotFound(true);
-        }
+        const data = await apiFetch<Player | { data?: Player }>(`/api/athletes/${playerId}`);
+        if (data) setPlayer((data as { data?: Player }).data ?? (data as Player));
+        else setNotFound(true);
       } catch {
         setNotFound(true);
       }
 
       try {
-        const sRes = await fetch(`/api/athletes/${playerId}/stats`);
-        if (sRes.ok) {
-          const body = await sRes.json();
-          setStats(Array.isArray(body) ? body : []);
-        }
+        const body = await apiFetch<Stat[]>(`/api/athletes/${playerId}/stats`);
+        setStats(Array.isArray(body) ? body : []);
       } catch { /* stats optional */ }
 
       try {
