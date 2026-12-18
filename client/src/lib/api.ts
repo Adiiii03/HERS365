@@ -57,11 +57,11 @@ export async function apiFetch<T = any>(path: string, opts: RequestInit = {}): P
       'Content-Type': 'application/json',
       ...(opts.headers as Record<string, string> | undefined),
     };
-    if (token) headers.Authorization = `Bearer ${token}`;
+    if (token && !headers.Authorization) headers.Authorization = `Bearer ${token}`;
     return fetch(targetUrl, { ...opts, headers });
   };
 
-  let res = await doFetch(localStorage.getItem('token'));
+  let res = await doFetch(localStorage.getItem('token') || localStorage.getItem('coachToken'));
 
   if (res.status === 401 && !path.startsWith('/api/auth/')) {
     const newToken = await refreshAccessToken();

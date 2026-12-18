@@ -18,6 +18,7 @@ import {
   Trophy,
 } from 'lucide-react';
 import { useNotifications } from '../context/NotificationContext';
+import { apiFetch } from '../lib/api';
 import {
   FLAME,
   FLAME_SOFT,
@@ -823,9 +824,8 @@ export const Feed = () => {
 
   useEffect(() => {
     const ctrl = new AbortController();
-    fetch('/api/posts', { signal: ctrl.signal })
-      .then(r => r.json())
-      .then((data: PostApiRow[]) => {
+    apiFetch<PostApiRow[]>('/api/posts', { signal: ctrl.signal })
+      .then((data) => {
         const rows = Array.isArray(data) ? data : [];
         if (rows.length > 0) {
           const mapped: PostData[] = rows.map((p) => ({
@@ -853,13 +853,14 @@ export const Feed = () => {
   }, []);
 
   useEffect(() => {
-    fetch('/api/athletes')
-      .then(r => r.json())
-      .then((res: AthletesResponse) => {
+    const ctrl = new AbortController();
+    apiFetch<AthletesResponse>('/api/athletes?limit=100', { signal: ctrl.signal })
+      .then((res) => {
         const list = Array.isArray(res?.data) ? res.data : [];
         if (list.length > 0) setAthleteCount(list.length);
       })
       .catch(() => {});
+    return () => ctrl.abort();
   }, []);
 
   useEffect(() => {

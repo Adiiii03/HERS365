@@ -5,6 +5,7 @@ import {
   Play, Pause, ChevronUp, ChevronDown, Flame,
 } from 'lucide-react';
 import { athleteAvatar } from '../lib/avatar';
+import { apiFetch } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 
 const FLAME_C = '#8B3BFF';
@@ -99,6 +100,17 @@ function ReelCard({
   const [playing, setPlaying] = useState(isActive);
   const [showHeart, setShowHeart] = useState(false);
   const lastTap = useRef(0);
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el) return;
+    if (isActive && playing) {
+      el.play().catch(() => {});
+    } else {
+      el.pause();
+    }
+  }, [isActive, playing]);
 
   // Space key from the parent container's keyboard handler dispatches this
   // event; the active card flips its own play state.
@@ -129,8 +141,21 @@ function ReelCard({
       }}
       onClick={handleDoubleTap}
     >
-      {/* Background — real thumb/video poster when available */}
-      {reel.thumbUrl && (
+      {/* Background — real video or thumb poster when available */}
+      {reel.videoUrl ? (
+        <video
+          ref={videoRef}
+          src={reel.videoUrl}
+          playsInline
+          loop
+          muted={muted}
+          preload="metadata"
+          style={{
+            position: 'absolute', inset: 0, width: '100%', height: '100%',
+            objectFit: 'cover',
+          }}
+        />
+      ) : reel.thumbUrl ? (
         <img
           src={reel.thumbUrl}
           alt={reel.playerName}
@@ -139,7 +164,7 @@ function ReelCard({
             objectFit: 'cover', filter: 'brightness(0.55)',
           }}
         />
-      )}
+      ) : null}
 
       {/* Gradient overlay */}
       <div style={{
@@ -314,18 +339,17 @@ export const Reels = () => {
 
   useEffect(() => {
     const ctrl = new AbortController();
-    fetch('/api/posts?mediaType=video', { signal: ctrl.signal })
-      .then((r) => r.ok ? r.json() : null)
-      .then((data: ReelApiRow[] | null) => {
-        if (!data || data.length === 0) return;
+    apiFetch<ReelApiRow[]>('/api/posts?mediaType=video', { signal: ctrl.signal })
+      .then((data) => {
+        if (!Array.isArray(data) || data.length === 0) return;
         setReels(data.map((p) => ({
           id: p.id,
           playerName: p.playerName || 'Athlete',
           playerSchool: p.playerSchool || 'HERS365',
           playerPos: p.playerPosition || 'ATH',
           caption: p.content || '',
-          videoUrl: p.mediaUrl,
-          thumbUrl: p.mediaUrl || '',
+          videoUrl: p.mediaUrl || null,
+          thumbUrl: '',
           likes: p.likes || 0,
           comments: p.comments || 0,
           isLiked: false,

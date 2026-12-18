@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Search, SlidersHorizontal, X, ArrowUpRight, Flame } from 'lucide-react';
 import { POSITION_FILTERS } from '../lib/positions';
+import { apiFetch } from '../lib/api';
 
 const FLAME = '#8B3BFF';
 const INK = '#0a0a0a';
@@ -89,10 +90,8 @@ export const Explore = () => {
       if (gradYear !== 'All') params.set('gradYear', gradYear);
       if (state !== 'All') params.set('state', state);
 
-      const res = await fetch(`/api/athletes?${params}`, { signal: abortRef.current.signal });
-      if (!res.ok) throw new Error('fetch failed');
-      const json = await res.json();
-      const rows: Athlete[] = json.data || [];
+      const json = await apiFetch<{ data?: Athlete[] }>(`/api/athletes?${params}`, { signal: abortRef.current.signal });
+      const rows: Athlete[] = json?.data || [];
 
       setAthletes(prev => reset ? rows : [...prev, ...rows]);
       offsetRef.current = offset + rows.length;
