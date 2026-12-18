@@ -30,7 +30,10 @@ async function refreshAccessToken(): Promise<string | null> {
   if (!refreshPromise) {
     refreshPromise = (async () => {
       try {
-        const res = await fetch(getApiUrl('/api/auth/refresh'), { method: 'POST' });
+        const res = await fetch(getApiUrl('/api/auth/refresh'), {
+          method: 'POST',
+          credentials: 'include',
+        });
         if (!res.ok) return null;
         const data = await res.json();
         if (data?.token) {
@@ -61,11 +64,20 @@ export async function apiFetch<T = any>(path: string, opts: RequestInit = {}): P
     return fetch(targetUrl, { ...opts, headers });
   };
 
+  const hadUserToken = Boolean(localStorage.getItem('token'));
   let res = await doFetch(localStorage.getItem('token') || localStorage.getItem('coachToken'));
 
   if (res.status === 401 && !path.startsWith('/api/auth/')) {
     const newToken = await refreshAccessToken();
-    if (newToken) res = await doFetch(newToken);
+    if (newToken) {
+      res = await doFetch(newToken);
+    } else if (hadUserToken) {
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('hers:session-expired'));
+      }
+    }
   }
 
   const text = await res.text();

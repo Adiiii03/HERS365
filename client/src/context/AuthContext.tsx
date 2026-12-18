@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
 
 export interface AuthUser {
   id: number;
@@ -45,6 +45,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setToken(null);
     setUser(null);
   }, []);
+
+  useEffect(() => {
+    const onExpired = () => logout();
+    window.addEventListener('hers:session-expired', onExpired);
+    return () => window.removeEventListener('hers:session-expired', onExpired);
+  }, [logout]);
 
   const updateUser = useCallback((patch: Partial<AuthUser>) => {
     setUser(prev => {
