@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { Search, Filter, Eye, Heart, LayoutGrid, List } from 'lucide-react';
 import type { PlayerSearchResult } from '../../types';
 import { useNotifications } from '../../context/NotificationContext';
+import { coachFetch, isPendingVerificationError } from '../../lib/api';
+import { PendingCoachBanner } from '../../components/coach/PendingCoachBanner';
 import { StatsVerificationStatus } from '../../components/StatsVerificationStatus';
 import { Button, EmptyState } from '../../components/ui';
 import { isDemoCoach } from '../../components/coach/demoCoach';
@@ -45,6 +47,7 @@ export function CoachPlayerSearch() {
   const [players, setPlayers] = useState<PlayerSearchResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  const [pendingVerification, setPendingVerification] = useState(false);
   const [filters, setFilters] = useState<SearchFilters>({});
   const [showFilters, setShowFilters] = useState(false);
   const [view, setView] = useState<'grid' | 'list'>('grid');
@@ -70,18 +73,13 @@ export function CoachPlayerSearch() {
       });
       queryParams.set('limit', '50');
 
-      const token = localStorage.getItem('coachToken');
-      const response = await fetch(`/api/coach/players/search?${queryParams}`, {
-        headers: {
-          'Authorization': `Bearer ${token}`,
-        },
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        setPlayers(Array.isArray(data?.players) ? data.players : []);
+      const data = await coachFetch<{ players?: PlayerSearchResult[] }>(`/api/coach/players/search?${queryParams}`);
+      setPlayers(Array.isArray(data?.players) ? data.players : []);
+    } catch (err) {
+      if (isPendingVerificationError(err)) {
+        setPendingVerification(true);
+        return;
       }
-    } catch {
       setLoadError(true);
       showNotification('error', 'Search Failed', 'Could not complete the search. Please try again.');
     } finally {
@@ -90,29 +88,19 @@ export function CoachPlayerSearch() {
   };
 
   const toggleSavePlayer = async (playerId: number) => {
-    const token = localStorage.getItem('coachToken');
     const isSaved = savedPlayers.has(playerId);
 
     try {
       if (isSaved) {
-        await fetch(`/api/coach/players/${playerId}/save`, {
-          method: 'DELETE',
-          headers: {
-            'Authorization': `Bearer ${token}`,
-          },
-        });
+        await coachFetch(`/api/coach/players/${playerId}/save`, { method: 'DELETE' });
         setSavedPlayers(prev => {
           const newSet = new Set(prev);
           newSet.delete(playerId);
           return newSet;
         });
       } else {
-        await fetch(`/api/coach/players/${playerId}/save`, {
+        await coachFetch(`/api/coach/players/${playerId}/save`, {
           method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${token}`,
-            'Content-Type': 'application/json',
-          },
           body: JSON.stringify({ tier: 'watching' }),
         });
         setSavedPlayers(prev => new Set(prev).add(playerId));
@@ -132,7 +120,20 @@ export function CoachPlayerSearch() {
 
   // Fully-written identity line: "Quarterback • Westlake High School • Austin, Texas".
   const identityText = (p: PlayerSearchResult) =>
-    [fullPosition(p.position), expandSchool(p.school), [p.city, fullStateName(p.state)].filter(Boolean).join(', ')]
+    [
+      fullPosition(p.position),
+      expandSchool(p.school),
+      [p.city, p.state && p.state !== '—' ? fullStateName(p.state) : ''].filter(Boolean).join(', '),
+    ]
+      .filter(Boolean)
+      .join(' • ');
+
+  const subMetaText = (p: PlayerSearchResult) =>
+    [
+      p.gradYear ? `Class of ${p.gradYear}` : null,
+      p.verifiedCombine ? 'Verified Combine' : null,
+      p.rating != null ? `G5 Index ${p.rating}` : null,
+    ]
       .filter(Boolean)
       .join(' • ');
 
@@ -210,8 +211,10 @@ export function CoachPlayerSearch() {
             <div className="my-2">
               <StatsVerificationStatus verified={player.verified} />
             </div>
-            <p className="text-sm text-ink-muted">{identityText(player)}</p>
-            <p className="text-xs text-ink-muted mt-0.5">Class of {player.gradYear}</p>
+            <p className="text-sm text-ink-muted">{identityText(player) || 'HERS365 Prospect'}</p>
+            {subMetaText(player) && (
+              <p className="text-xs text-ink-muted mt-0.5">{subMetaText(player)}</p>
+            )}
           </div>
           {saveButton(player)}
         </div>
@@ -262,7 +265,9 @@ export function CoachPlayerSearch() {
             <h3 className="font-display uppercase tracking-tight text-lg font-semibold text-ink truncate">{player.name}</h3>
             {player.verified && <StatsVerificationStatus verified />}
           </div>
-          <p className="text-xs text-ink-muted truncate">{identityText(player)} • Class of {player.gradYear}</p>
+          <p className="text-xs text-ink-muted truncate">
+            {[identityText(player), subMetaText(player)].filter(Boolean).join(' • ') || 'HERS365 Prospect'}
+          </p>
           <div className="mt-1">
             <DiamondRating rating={player.stars} showLabel={false} />
           </div>
@@ -309,6 +314,7 @@ export function CoachPlayerSearch() {
       </div>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        {pendingVerification && <PendingCoachBanner />}
         {/* Search Bar */}
         <div className="mb-6">
           <div className="flex gap-4">
@@ -562,7 +568,7 @@ export function CoachPlayerSearch() {
             <Button onClick={searchPlayers}>Retry</Button>
           </div>
         )}
-        {players.length === 0 && !loading && !loadError && (
+        {players.length === 0 && !loading && !loadError && !pendingVerification && (
           <EmptyState
             icon={<Search className="w-12 h-12" />}
             title="No players found"

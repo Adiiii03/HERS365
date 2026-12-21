@@ -177,7 +177,7 @@ export const Auth = () => {
   const [loading,  setLoading]  = useState(false);
   const [error,    setError]    = useState('');
   const navigate  = useNavigate();
-  const { login } = useAuth();
+  const { login, logout } = useAuth();
   const reduced   = !!useReducedMotion();
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -284,8 +284,8 @@ export const Auth = () => {
         if (data.user.role === 'parent') {
           navigate('/parent/dashboard');
         } else if (data.user.role === 'coach') {
-          // Coaches sign in through the same form but live in the separate
-          // coach portal, which reads its own token/identity from localStorage.
+          // Coaches live strictly in the separate Coach Portal with coachToken.
+          logout();
           localStorage.setItem('coachToken', data.token);
           localStorage.setItem('coachUser', JSON.stringify(data.user));
           navigate('/coach/dashboard');
@@ -720,6 +720,42 @@ export const Auth = () => {
             </div>
           ) : (
           <form onSubmit={handleSubmit} noValidate>
+            {/* Portal selector — Athlete, Parent, and Coach boxes side by side */}
+            <div role="tablist" aria-label="Account type" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 18 }}>
+              {([
+                { key: 'athlete', label: 'Athlete' },
+                { key: 'parent', label: 'Parent' },
+                { key: 'coach', label: 'Coach' },
+              ] as const).map(({ key, label }) => {
+                const selected = key !== 'coach' && role === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    onClick={() => {
+                      if (key === 'coach') {
+                        navigate(isLogin ? '/coach/login' : '/coach/signup');
+                        return;
+                      }
+                      setRole(key);
+                    }}
+                    style={{
+                      padding: '12px 8px', borderRadius: 11,
+                      border: `1.5px solid ${selected ? FLAME : LINE}`,
+                      background: selected ? 'rgba(139, 59, 255,0.12)' : FIELD,
+                      color: selected ? TEXT : MUTED,
+                      fontFamily: DISP, fontWeight: 800, fontSize: '.76rem',
+                      letterSpacing: '.14em', textTransform: 'uppercase',
+                      cursor: 'pointer', transition: 'all .18s',
+                    }}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
             <AnimatePresence initial={false}>
               {!isLogin && (
                 <motion.div
@@ -729,29 +765,6 @@ export const Auth = () => {
                   transition={{ duration: 0.25, ease: EASE }}
                   style={{ overflow: 'hidden' }}
                 >
-                  {/* Role selector — athlete vs parent. Coaches sign up at /coach/signup. */}
-                  <div role="tablist" aria-label="Account type" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 18 }}>
-                    {(['athlete', 'parent'] as const).map((r) => (
-                      <button
-                        key={r}
-                        type="button"
-                        role="tab"
-                        aria-selected={role === r}
-                        onClick={() => setRole(r)}
-                        style={{
-                          padding: '12px 10px', borderRadius: 11,
-                          border: `1.5px solid ${role === r ? FLAME : LINE}`,
-                          background: role === r ? 'rgba(139, 59, 255,0.12)' : FIELD,
-                          color: role === r ? TEXT : MUTED,
-                          fontFamily: DISP, fontWeight: 800, fontSize: '.78rem',
-                          letterSpacing: '.16em', textTransform: 'uppercase',
-                          cursor: 'pointer', transition: 'all .18s',
-                        }}
-                      >
-                        {r === 'athlete' ? "I'm an Athlete" : "I'm a Parent"}
-                      </button>
-                    ))}
-                  </div>
                   <Field id="auth-name" label="Full Name" icon={User} value={name} onChange={setName} autoComplete="name" />
                 </motion.div>
               )}

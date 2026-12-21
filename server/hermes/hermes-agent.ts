@@ -315,7 +315,21 @@ async function runSecurityScan(memory: HermesMemory): Promise<void> {
     // Schema may not have 'role' column — skip gracefully
   }
 
-  // 7. Check for Stripe configuration in production
+  // 7. Zero added model API budget & local-inference isolation checks for Hermes
+  const hermesCfg = getHermesConfigStatus();
+  if (!hermesCfg.localEndpointValid) {
+    const title = 'Non-local Hermes model endpoint blocked';
+    activeTitles.push(title);
+    addOrUpdateLearning(
+      memory,
+      'security',
+      title,
+      `HERMES_OLLAMA_URL (${hermesCfg.ollamaUrl}) is not loopback/private. Blocking outbound model calls to enforce $0 added API budget and prevent data leakage.`,
+      'high',
+    );
+  }
+
+  // 8. Check for Stripe configuration in production
   if (process.env.NODE_ENV === 'production') {
     const stripeKey = process.env.STRIPE_SECRET_KEY || '';
     if (stripeKey.startsWith('sk_test_')) {
@@ -698,4 +712,46 @@ export function getAnalyticsTrends(): AnalyticsSnapshot[] {
   return memory.analyticsSnapshots;
 }
 
-export default { runHermes, getHermesMemory, getActiveAlerts, acknowledgeAlert, triageInsight, getAnalyticsTrends };
+export interface HermesConfigStatus {
+  budgetMode: 'zero_added_api_cost';
+  executionMode: 'deterministic_sql_and_code';
+  paidCloudFallbacksEnabled: false;
+  ollamaNoCloud: boolean;
+  ollamaModel: string;
+  ollamaUrl: string;
+  localEndpointValid: boolean;
+}
+
+function isLoopbackOrPrivateUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw);
+    const host = u.hostname.toLowerCase();
+    return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]' || host === 'ollama';
+  } catch {
+    return false;
+  }
+}
+
+/** Reports Hermes runtime posture: strictly $0 external API calls, local-only endpoints. */
+export function getHermesConfigStatus(env: NodeJS.ProcessEnv = process.env): HermesConfigStatus {
+  const ollamaUrl = (env.HERMES_OLLAMA_URL || env.OLLAMA_HOST || 'http://127.0.0.1:11434').trim();
+  return {
+    budgetMode: 'zero_added_api_cost',
+    executionMode: 'deterministic_sql_and_code',
+    paidCloudFallbacksEnabled: false,
+    ollamaNoCloud: env.OLLAMA_NO_CLOUD !== '0',
+    ollamaModel: env.HERMES_LOCAL_MODEL || 'gpt-oss:20b',
+    ollamaUrl,
+    localEndpointValid: isLoopbackOrPrivateUrl(ollamaUrl),
+  };
+}
+
+export default {
+  runHermes,
+  getHermesMemory,
+  getActiveAlerts,
+  acknowledgeAlert,
+  triageInsight,
+  getAnalyticsTrends,
+  getHermesConfigStatus,
+};

@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { Heart, Eye, Trash2, Award, LayoutGrid, List } from 'lucide-react';
 import type { ScoutingBoardItem, PlayerSearchResult } from '../../types';
 import { useNotifications } from '../../context/NotificationContext';
+import { coachFetch, isPendingVerificationError } from '../../lib/api';
+import { PendingCoachBanner } from '../../components/coach/PendingCoachBanner';
 import { Button, Card, EmptyState, CardSkeleton } from '../../components/ui';
 import { colors, radii } from '../../lib/tokens';
 import { isDemoCoach } from '../../components/coach/demoCoach';
@@ -23,6 +25,7 @@ export function CoachScoutingBoard() {
   const [players, setPlayers] = useState<Map<number, PlayerSearchResult>>(new Map());
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const [pendingVerification, setPendingVerification] = useState(false);
   const [activeTier, setActiveTier] = useState<string>('all');
   const [view, setView] = useState<'grid' | 'list'>('grid');
   const [editingNotes, setEditingNotes] = useState<number | null>(null);
@@ -39,84 +42,64 @@ export function CoachScoutingBoard() {
   const fetchScoutingBoard = async () => {
     setLoadError(false);
     try {
-      const token = localStorage.getItem('coachToken');
-      const response = await fetch('/api/coach/board', {
-        headers: {
-          'Authorization': `Bearer ${token}`,
-        },
+      const data = await coachFetch<{ board?: ScoutingBoardItem[] }>('/api/coach/board');
+      const entries = data.board || [];
+      setBoard(entries);
+
+      const derivedById = new Map<number, { height: string | null; weight: number | null }>();
+      try {
+        const searchData = await coachFetch<{ players?: PlayerSearchResult[] }>('/api/coach/players/search?limit=200');
+        (searchData.players || []).forEach((p) => {
+          derivedById.set(p.id, { height: p.height, weight: p.weight });
+        });
+      } catch { /* fall back to whatever the detail endpoint provides */ }
+
+      const playerPromises = entries.map(async (item) => {
+        try {
+          const playerData = await coachFetch<any>(`/api/coach/players/${item.athleteId}`);
+          return { id: item.athleteId, data: playerData };
+        } catch {
+          showNotification('error', 'Player Load Failed', `Could not load data for player ${item.athleteId}.`);
+          return null;
+        }
       });
 
-      if (response.ok) {
-        const data = await response.json();
-        setBoard(data.board || []);
-
-        // The detail endpoint (/coach/players/:id) doesn't carry the derived height/weight that
-        // Search shows, so pull those from the search endpoint once and merge by id — keeps the
-        // board's stat boxes consistent with Player Search. Frontend-only, no backend change.
-        const derivedById = new Map<number, { height: string; weight: number }>();
-        try {
-          const searchRes = await fetch('/api/coach/players/search?limit=200', {
-            headers: { 'Authorization': `Bearer ${token}` },
-          });
-          if (searchRes.ok) {
-            const searchData = await searchRes.json();
-            (searchData.players || []).forEach((p: PlayerSearchResult) => {
-              derivedById.set(p.id, { height: p.height, weight: p.weight });
-            });
-          }
-        } catch { /* fall back to whatever the detail endpoint provides */ }
-
-        // Fetch player details for each board item
-        const playerPromises = data.board.map(async (item: ScoutingBoardItem) => {
-          try {
-            const playerResponse = await fetch(`/api/coach/players/${item.athleteId}`, {
-              headers: {
-                'Authorization': `Bearer ${token}`,
-              },
-            });
-            if (playerResponse.ok) {
-              const playerData = await playerResponse.json();
-              return { id: item.athleteId, data: playerData };
-            }
-          } catch {
-            showNotification('error', 'Player Load Failed', `Could not load data for player ${item.athleteId}.`);
-          }
-          return null;
-        });
-
-        const playerResults = await Promise.all(playerPromises);
-        const playerMap = new Map<number, PlayerSearchResult>();
-        playerResults.forEach(result => {
-          if (result) {
-            // Convert full profile to search result format
-            const player: PlayerSearchResult = {
-              id: result.data.id,
-              name: result.data.name,
-              position: result.data.position,
-              state: result.data.state,
-              city: result.data.city,
-              school: result.data.school,
-              gradYear: result.data.gradYear,
-              height: result.data.height ?? derivedById.get(result.data.id)?.height ?? null,
-              weight: result.data.weight ?? derivedById.get(result.data.id)?.weight ?? null,
-              gpa: result.data.gpa,
-              breakoutScore: result.data.breakoutScore,
-              stars: result.data.stars,
-              archetype: result.data.archetype,
-              stats: result.data.stats,
-              combineStats: result.data.combineStats,
-              highlights: result.data.highlights?.length || 0,
-              verified: result.data.verified || false,
-              offers: result.data.offers?.length || 0,
-              committed: result.data.committed || false,
-              nilPoints: result.data.nilPoints,
-            };
-            playerMap.set(result.id, player);
-          }
-        });
-        setPlayers(playerMap);
+      const playerResults = await Promise.all(playerPromises);
+      const playerMap = new Map<number, PlayerSearchResult>();
+      playerResults.forEach(result => {
+        if (result) {
+          const player: PlayerSearchResult = {
+            id: result.data.id,
+            name: result.data.name,
+            position: result.data.position || 'ATH',
+            state: result.data.state,
+            city: result.data.city,
+            school: result.data.school,
+            gradYear: result.data.gradYear,
+            height: result.data.height ?? derivedById.get(result.data.id)?.height ?? null,
+            weight: result.data.weight ?? derivedById.get(result.data.id)?.weight ?? null,
+            gpa: result.data.gpa,
+            breakoutScore: result.data.breakoutScore,
+            stars: result.data.stars,
+            rating: result.data.rating,
+            archetype: result.data.archetype,
+            stats: result.data.stats,
+            combineStats: result.data.combineStats,
+            highlights: result.data.highlights?.length || 0,
+            verified: result.data.verified || false,
+            offers: result.data.offers?.length || 0,
+            committed: result.data.committed || false,
+            nilPoints: result.data.nilPoints,
+          };
+          playerMap.set(result.id, player);
+        }
+      });
+      setPlayers(playerMap);
+    } catch (err) {
+      if (isPendingVerificationError(err)) {
+        setPendingVerification(true);
+        return;
       }
-    } catch {
       setLoadError(true);
       showNotification('error', 'Load Failed', 'Could not load your scouting board. Please refresh.');
     } finally {
@@ -127,14 +110,7 @@ export function CoachScoutingBoard() {
   const removeFromBoard = async (playerId: number) => {
     const playerName = players.get(playerId)?.name;
     try {
-      const token = localStorage.getItem('coachToken');
-      await fetch(`/api/coach/players/${playerId}/save`, {
-        method: 'DELETE',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-        },
-      });
-
+      await coachFetch(`/api/coach/players/${playerId}/save`, { method: 'DELETE' });
       setBoard(prev => prev.filter(item => item.athleteId !== playerId));
       showNotification('info', 'Removed from Board', playerName ? `${playerName} was removed from your board.` : 'Player removed from your board.');
     } catch {
@@ -144,24 +120,16 @@ export function CoachScoutingBoard() {
 
   const updateTier = async (playerId: number, newTier: string) => {
     try {
-      const token = localStorage.getItem('coachToken');
-      const response = await fetch(`/api/coach/players/${playerId}/tier`, {
+      await coachFetch(`/api/coach/players/${playerId}/tier`, {
         method: 'PATCH',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
         body: JSON.stringify({ tier: newTier }),
       });
-
-      if (response.ok) {
-        setBoard(prev => prev.map(item =>
-          item.athleteId === playerId ? { ...item, tier: newTier as ScoutingBoardItem['tier'] } : item
-        ));
-        const tierLabel = TIERS.find(t => t.id === newTier)?.label ?? newTier;
-        const playerName = players.get(playerId)?.name;
-        showNotification('success', 'Tier Updated', playerName ? `${playerName} moved to ${tierLabel}.` : `Player moved to ${tierLabel}.`);
-      }
+      setBoard(prev => prev.map(item =>
+        item.athleteId === playerId ? { ...item, tier: newTier as ScoutingBoardItem['tier'] } : item
+      ));
+      const tierLabel = TIERS.find(t => t.id === newTier)?.label ?? newTier;
+      const playerName = players.get(playerId)?.name;
+      showNotification('success', 'Tier Updated', playerName ? `${playerName} moved to ${tierLabel}.` : `Player moved to ${tierLabel}.`);
     } catch {
       showNotification('error', 'Update Failed', 'Could not update player tier. Please try again.');
     }
@@ -169,13 +137,8 @@ export function CoachScoutingBoard() {
 
   const updateNotes = async (playerId: number, notes: string) => {
     try {
-      const token = localStorage.getItem('coachToken');
-      await fetch(`/api/coach/players/${playerId}/notes`, {
+      await coachFetch(`/api/coach/players/${playerId}/notes`, {
         method: 'PATCH',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
         body: JSON.stringify({ notes }),
       });
 
@@ -204,7 +167,11 @@ export function CoachScoutingBoard() {
 
   // Fully-written identity line: "Quarterback • Westlake High School • Austin, Texas".
   const identityText = (p: PlayerSearchResult) =>
-    [fullPosition(p.position), expandSchool(p.school), [p.city, fullStateName(p.state)].filter(Boolean).join(', ')]
+    [
+      fullPosition(p.position),
+      expandSchool(p.school),
+      [p.city, p.state && p.state !== '—' ? fullStateName(p.state) : ''].filter(Boolean).join(', '),
+    ]
       .filter(Boolean)
       .join(' • ');
 
@@ -225,7 +192,9 @@ export function CoachScoutingBoard() {
           <h3 className="text-lg font-semibold truncate" style={{ fontFamily: DISPLAY, color: colors.textPrimary }}>{player.name}</h3>
           {player.verified && <Award className="w-4 h-4 shrink-0" style={{ color: colors.accentText }} />}
         </div>
-        <p className="text-xs truncate" style={{ color: colors.textSecondary }}>{identityText(player)} • Class of {player.gradYear}</p>
+        <p className="text-xs truncate" style={{ color: colors.textSecondary }}>
+          {[identityText(player), player.gradYear ? `Class of ${player.gradYear}` : null].filter(Boolean).join(' • ') || 'HERS365 Prospect'}
+        </p>
         <div className="mt-1"><DiamondRating rating={player.stars} showLabel={false} /></div>
       </div>
       <div className="hidden lg:block w-[300px] shrink-0">
@@ -358,7 +327,9 @@ export function CoachScoutingBoard() {
         )}
 
         {/* Board Content */}
-        {loading ? (
+        {pendingVerification ? (
+          <PendingCoachBanner />
+        ) : loading ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {Array.from({ length: 6 }).map((_, i) => <CardSkeleton key={i} />)}
           </div>
@@ -442,8 +413,10 @@ export function CoachScoutingBoard() {
                             <Award className="w-5 h-5" style={{ color: colors.accentText }} />
                           )}
                         </div>
-                        <p className="text-sm mb-1" style={{ color: colors.textSecondary }}>{identityText(player)}</p>
-                        <p className="text-xs mb-2" style={{ color: colors.textTertiary }}>Class of {player.gradYear}</p>
+                        <p className="text-sm mb-1" style={{ color: colors.textSecondary }}>{identityText(player) || 'HERS365 Prospect'}</p>
+                        {player.gradYear && (
+                          <p className="text-xs mb-2" style={{ color: colors.textTertiary }}>Class of {player.gradYear}</p>
+                        )}
                         {!demo && (
                           <div
                             className="inline-flex items-center gap-2 px-2 py-1 rounded-full text-xs font-medium"

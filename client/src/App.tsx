@@ -89,6 +89,7 @@ const CoachSignup = lazyNamed(() => import('./pages/coach/CoachSignup'), 'CoachS
 const CoachSettings = lazyNamed(() => import('./pages/coach/CoachSettings'), 'CoachSettings');
 const CoachProfile = lazyNamed(() => import('./pages/coach/CoachProfile'), 'CoachProfile');
 const CoachGrid = lazyNamed(() => import('./pages/coach/CoachGrid'), 'CoachGrid');
+const CoachRankings = lazyNamed(() => import('./pages/coach/CoachRankings'), 'CoachRankings');
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
@@ -154,7 +155,8 @@ function ScrollProgressBar() {
 
 function AthleteRouteGuard({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
-  const token = localStorage.getItem('token');
+  const { token: authToken } = useAuth();
+  const token = authToken || localStorage.getItem('token');
 
   useEffect(() => {
     if (!token) navigate('/auth');
@@ -187,6 +189,12 @@ function CoachRouteGuard({ children }: { children: React.ReactNode }) {
       navigate('/coach/login');
     }
   }, [navigate, isAuthorized]);
+
+  useEffect(() => {
+    const onExpired = () => navigate('/coach/login');
+    window.addEventListener('hers:coach-session-expired', onExpired);
+    return () => window.removeEventListener('hers:coach-session-expired', onExpired);
+  }, [navigate]);
 
   if (!isAuthorized) {
     return null;
@@ -325,6 +333,7 @@ function App() {
               <Route path="/coach/dashboard" element={<CoachDashboard />} />
               <Route path="/coach/grid" element={<CoachGrid />} />
               <Route path="/coach/search" element={<CoachPlayerSearch />} />
+              <Route path="/coach/rankings" element={<CoachRankings />} />
               <Route path="/coach/board" element={<CoachScoutingBoard />} />
               <Route path="/coach/analytics" element={<CoachAnalytics />} />
               <Route path="/coach/messages" element={<CoachMessages />} />

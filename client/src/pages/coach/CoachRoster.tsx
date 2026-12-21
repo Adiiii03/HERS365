@@ -20,6 +20,8 @@ import {
 } from 'lucide-react';
 import type { PlayerSearchResult } from '../../types';
 import { useNotifications } from '../../context/NotificationContext';
+import { coachFetch, isPendingVerificationError } from '../../lib/api';
+import { PendingCoachBanner } from '../../components/coach/PendingCoachBanner';
 import { Button, Card, EmptyState, RowSkeleton } from '../../components/ui';
 import { colors, text, type as typeToken } from '../../lib/tokens';
 import { springs, staggerDelay } from '../../lib/motion';
@@ -92,24 +94,6 @@ const displayHeading = {
   fontFamily: typeToken.font.display,
   letterSpacing: typeToken.tracking.h1,
 } as const;
-
-async function coachFetch<T = any>(path: string, opts: RequestInit = {}): Promise<T> {
-  const token = localStorage.getItem('coachToken');
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...((opts.headers as Record<string, string> | undefined) ?? {}),
-  };
-  if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(path, { ...opts, headers });
-  const text = await res.text();
-  const data = text ? JSON.parse(text) : null;
-  if (!res.ok) {
-    const err = new Error(data?.error || data?.message || `Request failed (${res.status})`) as any;
-    err.status = res.status;
-    throw err;
-  }
-  return data as T;
-}
 
 function StatusControl({
   status,
@@ -197,6 +181,7 @@ export function CoachRoster() {
   const [roster, setRoster] = useState<RosterAthlete[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [pendingVerification, setPendingVerification] = useState(false);
   const [editingNotes, setEditingNotes] = useState<number | null>(null);
   const [notesDraft, setNotesDraft] = useState('');
   const [positionFilter, setPositionFilter] = useState('');
@@ -227,7 +212,7 @@ export function CoachRoster() {
         const rows = await Promise.all(
           entries.map(async (entry) => {
             try {
-              const player = await coachFetch<PlayerApiRow>(`/api/players/${entry.athleteId}`);
+              const player = await coachFetch<PlayerApiRow>(`/api/coach/players/${entry.athleteId}`);
               return player ? { entry, player } : null;
             } catch { return null; }
           })
@@ -259,7 +244,11 @@ export function CoachRoster() {
               notes: entry.notes ?? '',
             }))
         );
-      } catch {
+      } catch (err) {
+        if (isPendingVerificationError(err)) {
+          setPendingVerification(true);
+          return;
+        }
         setError(true);
       } finally {
         setLoading(false);
@@ -527,6 +516,7 @@ export function CoachRoster() {
       </div>
 
       <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+        {pendingVerification && <PendingCoachBanner />}
         {/* Summary Stats */}
         <div className="mb-8 grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-5">
           <Card>
@@ -555,7 +545,7 @@ export function CoachRoster() {
         </div>
 
         {/* Roster */}
-        {roster.length === 0 ? (
+        {pendingVerification ? null : roster.length === 0 ? (
           <EmptyState
             icon={<Users className="h-12 w-12" />}
             title="Your roster is empty"

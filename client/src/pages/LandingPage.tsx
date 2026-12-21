@@ -362,6 +362,7 @@ export const LandingPage = () => {
 
             <motion.div {...reveal} transition={{ ...reveal.transition, delay: 0.28 }} style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginTop: 26 }}>
               <Link to="/auth?tab=signup" className="lp-btn lp-btn-primary">Claim Your Profile <ArrowRight size={15} /></Link>
+              <Link to="/auth?tab=login" className="lp-btn lp-btn-ghost">Sign In</Link>
               <button type="button" className="lp-btn lp-btn-ghost" onClick={() => window.open(DEMO_VIDEO_URL, '_blank', 'noopener,noreferrer')}>
                 <Play size={14} fill="currentColor" /> Watch Demo
               </button>
@@ -593,14 +594,83 @@ export const LandingPage = () => {
               <ClipText>Your tape is ready.</ClipText><br />
               <ClipText>Are the coaches?</ClipText>
             </h2>
-            <p style={{ position: 'relative', color: MUTED, fontSize: '1.1rem', maxWidth: 500, margin: '18px auto 34px', lineHeight: 1.65 }}>
-              Claim your profile and put your film in front of the coaches who are already scouting the grid. Free to start. Built for the class of 2026 and beyond.
+            <p style={{ position: 'relative', color: MUTED, fontSize: '1.1rem', maxWidth: 540, margin: '18px auto 34px', lineHeight: 1.65 }}>
+              Choose your portal to sign up or sign in. Built for girls flag football — class of 2026 and beyond.
             </p>
-            <div style={{ position: 'relative', display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
-              <button className="lp-btn lp-btn-primary" onClick={() => navigate('/auth?tab=signup')}>Claim Your Profile <ArrowRight size={15} /></button>
-              <button className="lp-btn lp-btn-ghost" onClick={() => navigate('/coach/login')}>I'm A Coach</button>
+            <div
+              style={{
+                position: 'relative',
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+                gap: 14,
+                maxWidth: 780,
+                margin: '0 auto',
+                textAlign: 'left',
+              }}
+            >
+              {[
+                {
+                  title: 'Athlete',
+                  desc: 'Post film, unlock verified combine metrics, and get ranked.',
+                  signup: '/auth?tab=signup&role=athlete',
+                  login: '/auth?tab=login&role=athlete',
+                },
+                {
+                  title: 'Parent / Guardian',
+                  desc: 'Approve your athlete, manage privacy & coach contact controls.',
+                  signup: '/auth?tab=signup&role=parent',
+                  login: '/auth?tab=login&role=parent',
+                },
+                {
+                  title: 'College & HS Coach',
+                  desc: 'Search prospects, watch verified film on The Grid, build your board.',
+                  signup: '/coach/signup',
+                  login: '/coach/login',
+                },
+              ].map((box) => (
+                <div
+                  key={box.title}
+                  style={{
+                    background: 'rgba(255,255,255,0.03)',
+                    border: `1px solid ${LINE_2}`,
+                    borderRadius: 16,
+                    padding: '20px 18px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    gap: 14,
+                  }}
+                >
+                  <div>
+                    <div style={{ ...disp, fontWeight: 900, fontSize: '1.2rem', color: '#f4f4f2', textTransform: 'uppercase', letterSpacing: '.04em' }}>
+                      {box.title}
+                    </div>
+                    <p style={{ margin: '6px 0 0', fontSize: '.85rem', color: MUTED, lineHeight: 1.45 }}>
+                      {box.desc}
+                    </p>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button
+                      type="button"
+                      className="lp-btn lp-btn-primary"
+                      style={{ flex: 1, padding: '9px 12px', fontSize: '.78rem', justifyContent: 'center' }}
+                      onClick={() => navigate(box.signup)}
+                    >
+                      Sign Up
+                    </button>
+                    <button
+                      type="button"
+                      className="lp-btn lp-btn-ghost"
+                      style={{ flex: 1, padding: '9px 12px', fontSize: '.78rem', justifyContent: 'center' }}
+                      onClick={() => navigate(box.login)}
+                    >
+                      Log In
+                    </button>
+                  </div>
+                </div>
+              ))}
             </div>
-            <div style={{ position: 'relative', marginTop: 16, color: MUTED_2, fontSize: '.82rem' }}>No spam. No pressure. Just your shot in front of the right coaches.</div>
+            <div style={{ position: 'relative', marginTop: 18, color: MUTED_2, fontSize: '.82rem' }}>No spam. No pressure. Parent-protected recruiting for athletes, parents & coaches.</div>
           </motion.div>
         </div>
       </section>
