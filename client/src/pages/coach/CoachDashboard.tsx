@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import type { CoachAnalytics as CoachAnalyticsType, PlayerClip } from '../../types';
 import { useNotifications } from '../../context/NotificationContext';
+import { coachFetch, isPendingVerificationError } from '../../lib/api';
+import { PendingCoachBanner } from '../../components/coach/PendingCoachBanner';
 import { StatsVerificationStatus } from '../../components/StatsVerificationStatus';
 import { Button, Card, EmptyState, StatCardSkeleton, CardSkeleton } from '../../components/ui';
 import { colors, radii, type as typeTokens } from '../../lib/tokens';
@@ -39,23 +41,14 @@ export function CoachDashboard() {
 
   const fetchAnalytics = async () => {
     try {
-      const token = localStorage.getItem('coachToken');
-      const response = await fetch('/api/coach/analytics', {
-        headers: {
-          'Authorization': `Bearer ${token}`,
-        },
-      });
-
-      if (response.status === 403) {
-        const body = await response.json().catch(() => ({}));
-        if (body?.code === 'COACH_PENDING_VERIFICATION') setPendingVerification(true);
+      const data = await coachFetch<CoachAnalyticsType>('/api/coach/analytics');
+      setAnalytics(data);
+    } catch (err) {
+      if (isPendingVerificationError(err)) {
+        setPendingVerification(true);
         return;
       }
-      if (response.ok) {
-        const data = await response.json();
-        setAnalytics(data);
-      }
-    } catch {
+      setLoadError(true);
       showNotification('error', 'Load Failed', 'Could not load analytics data.');
     }
   };
@@ -63,24 +56,13 @@ export function CoachDashboard() {
   const fetchClips = async () => {
     setLoadError(false);
     try {
-      const token = localStorage.getItem('coachToken');
-      const response = await fetch('/api/coach/player-clips', {
-        headers: {
-          'Authorization': `Bearer ${token}`,
-        },
-      });
-
-      if (response.status === 403) {
-        const body = await response.json().catch(() => ({}));
-        if (body?.code === 'COACH_PENDING_VERIFICATION') setPendingVerification(true);
-        setLoading(false);
+      const data = await coachFetch<{ clips?: PlayerClip[] }>('/api/coach/player-clips');
+      setClips(Array.isArray(data?.clips) ? data.clips : []);
+    } catch (err) {
+      if (isPendingVerificationError(err)) {
+        setPendingVerification(true);
         return;
       }
-      if (response.ok) {
-        const data = await response.json();
-        setClips(Array.isArray(data?.clips) ? data.clips : []);
-      }
-    } catch {
       setLoadError(true);
       showNotification('error', 'Load Failed', 'Could not load player clips.');
     } finally {
@@ -146,39 +128,11 @@ export function CoachDashboard() {
       </div>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {pendingVerification && (
-          <div
-            className="mb-6 p-5"
-            style={{
-              backgroundColor: colors.surface2,
-              border: `1px solid ${colors.borderStrong}`,
-              borderRadius: radii.md,
-            }}
-          >
-            <div className="flex items-start gap-3">
-              <div
-                className="w-10 h-10 rounded-full flex items-center justify-center text-lg flex-shrink-0"
-                style={{ backgroundColor: `${colors.neon}1f`, color: colors.neon }}
-              >
-                ⏳
-              </div>
-              <div>
-                <h3 className="text-base font-bold" style={{ fontFamily: display, color: colors.textPrimary }}>
-                  Your account is pending verification
-                </h3>
-                <p className="text-sm mt-1 leading-relaxed" style={{ color: colors.textSecondary }}>
-                  To keep athletes safe we manually review every coach account. Until an admin approves you, search, messaging,
-                  and scouting board actions are locked. We'll email you when you're cleared. Most accounts are reviewed within
-                  one business day.
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
+        {pendingVerification && <PendingCoachBanner />}
 
         {/* Analytics Cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-          {!analytics && !pendingVerification ? (
+          {!analytics && !pendingVerification && !loadError ? (
             Array.from({ length: 4 }).map((_, i) => <StatCardSkeleton key={i} />)
           ) : (
             statTiles.map(({ label, value, icon: Icon, iconColor }) => (
@@ -345,8 +299,12 @@ export function CoachDashboard() {
                     </div>
                   )}
                   <div className="flex-1">
-                    <h4 className="font-medium" style={{ color: colors.textPrimary }}>{clip.name}</h4>
-                    <p className="text-sm" style={{ color: colors.textSecondary }}>{clip.position} • {clip.school}</p>
+                    <Link to={`/coach/player/${clip.playerId}`} className="font-medium hover:underline" style={{ color: colors.textPrimary }}>
+                      {clip.name}
+                    </Link>
+                    <p className="text-sm" style={{ color: colors.textSecondary }}>
+                      {[clip.position, clip.school || clip.state].filter((v) => v && v !== '—').join(' • ')}
+                    </p>
                     <div className="mt-1.5">
                       <StatsVerificationStatus verified={clip.verified} />
                     </div>
@@ -356,11 +314,14 @@ export function CoachDashboard() {
                           <Star
                             key={i}
                             className="w-3 h-3"
-                            style={{ color: i < clip.stars ? colors.neon : colors.textTertiary }}
-                            fill={i < clip.stars ? 'currentColor' : 'none'}
+                            style={{ color: i < (clip.stars ?? 0) ? colors.neon : colors.textTertiary }}
+                            fill={i < (clip.stars ?? 0) ? 'currentColor' : 'none'}
                           />
                         ))}
                       </div>
+                      {clip.rating != null && (
+                        <span className="text-xs font-semibold" style={{ color: colors.accentText }}>• G5 {clip.rating}</span>
+                      )}
                       {clip.breakoutScore != null && (
                         <span className="text-xs" style={{ color: colors.textSecondary }} title="Projected sample value, not measured">• ~{clip.breakoutScore} BR</span>
                       )}
@@ -444,7 +405,9 @@ export function CoachDashboard() {
                       <div className="text-center" style={{ color: colors.textPrimary }}>
                         <Users className="w-8 h-8 mx-auto mb-2 opacity-80" />
                         <p className="text-sm font-medium">{clip.name}</p>
-                        <p className="text-xs opacity-80">{clip.position} • {clip.school}</p>
+                        <p className="text-xs opacity-80">
+                          {[clip.position, clip.school || clip.state].filter((v) => v && v !== '—').join(' • ')}
+                        </p>
                       </div>
                     </div>
                   </div>
@@ -484,8 +447,8 @@ export function CoachDashboard() {
                           <Star
                             key={i}
                             className="w-3 h-3"
-                            style={{ color: i < clip.stars ? colors.neon : colors.textTertiary }}
-                            fill={i < clip.stars ? 'currentColor' : 'none'}
+                            style={{ color: i < (clip.stars ?? 0) ? colors.neon : colors.textTertiary }}
+                            fill={i < (clip.stars ?? 0) ? 'currentColor' : 'none'}
                           />
                         ))}
                       </div>

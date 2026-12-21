@@ -186,12 +186,16 @@ export interface PlayerSearchResult {
   gradYear: number;
   height: string;
   weight: number;
-  gpa: number;
-  breakoutScore: number;
-  stars: number;
-  archetype: string;
-  stats: GameStats;
-  combineStats: CombineStats;
+  gpa: number | null;
+  breakoutScore: number | null;
+  stars: number | null;
+  rating?: number;
+  segment?: string | null;
+  verifiedCombine?: boolean;
+  eventCohort?: string | null;
+  archetype: string | null;
+  stats: GameStats | null;
+  combineStats: CombineStats | null;
   highlights: number;
   verified: boolean;
   offers: number;
@@ -209,19 +213,23 @@ export interface PlayerProfile {
   state: string;
   city: string;
   school: string;
-  gradYear: number;
-  height: string;
-  weight: number;
-  gpa: number;
-  breakoutScore: number;
-  stars: number;
-  archetype: string;
+  gradYear: number | null;
+  height: string | null;
+  weight: number | null;
+  gpa: number | null;
+  breakoutScore: number | null;
+  stars: number | null;
+  rating?: number;
+  segment?: string | null;
+  verifiedCombine?: boolean;
+  eventCohort?: string | null;
+  archetype: string | null;
   email: string;
   phone: string;
   parentContact: string;
   highlights: Highlight[];
-  stats: GameStats;
-  combineStats: CombineStats;
+  stats: GameStats | null;
+  combineStats: CombineStats | null;
   academicProfile: AcademicProfile;
   offers: string[];
   committed: boolean;
@@ -229,8 +237,12 @@ export interface PlayerProfile {
 }
 
 export interface Highlight {
+  id?: number;
   title: string;
   url: string;
+  thumbnailUrl?: string | null;
+  viewCount?: number;
+  likeCount?: number;
   locked: boolean;
 }
 
@@ -280,8 +292,9 @@ export interface PlayerClip {
   school: string;
   state: string;
   gradYear: number;
-  stars: number;
-  breakoutScore: number;
+  stars: number | null;
+  rating?: number;
+  breakoutScore: number | null;
   clipUrl: string;
   thumbnailUrl: string;
   title: string;

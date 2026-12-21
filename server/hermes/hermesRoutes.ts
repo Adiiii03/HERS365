@@ -13,6 +13,7 @@ import {
   acknowledgeAlert,
   triageInsight,
   getAnalyticsTrends,
+  getHermesConfigStatus,
 } from './hermes-agent';
 
 const router = express.Router();
@@ -31,6 +32,7 @@ router.get('/status', (req: Request, res: Response) => {
     openSecurityFindings: memory.learnings.filter(l => l.category === 'security' && !l.resolved).length,
     openProductInsights: memory.productInsights.filter(i => i.status === 'new').length,
     criticalAlerts: memory.activeAlerts.filter(a => !a.acknowledged && a.severity === 'critical').length,
+    budget: getHermesConfigStatus(),
   });
 });
 

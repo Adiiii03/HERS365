@@ -45,10 +45,13 @@ router.get('/', async (req, res) => {
         name: schema.players.name,
         school: schema.players.school,
         position: schema.players.position,
+        state: schema.players.state,
         gpa: schema.players.gpa,
         gradYear: schema.players.gradYear,
         g5Rating: schema.players.g5Rating,
         xpPoints: schema.players.xpPoints,
+        segment: schema.players.segment,
+        skillTier: schema.players.skillTier,
         verificationStatus: schema.players.verificationStatus,
         preferences: schema.players.preferences,
       })
@@ -78,18 +81,28 @@ router.get('/', async (req, res) => {
     // Assign each athlete their global board rank before any search/position
     // filter, so a filtered or searched row still shows its true rank (e.g. #47),
     // not its position within the filtered subset.
-    let ranked = rows.map((p, i) => ({
-      id: p.id,
-      rank: i + 1,
-      name: p.name,
-      school: p.school ?? '',
-      position: p.position ?? '–',
-      gpa: p.gpa ?? null,
-      gradYear: p.gradYear ?? null,
-      rating: computeRating(p.g5Rating, p.xpPoints),
-      change: 0,
-      verified: p.verificationStatus === 'verified',
-    }));
+    let ranked = rows.map((p, i) => {
+      const prefs = (p.preferences ?? {}) as Record<string, unknown>;
+      return {
+        id: p.id,
+        rank: i + 1,
+        name: p.name,
+        school: p.school ?? '',
+        position: p.position ?? '–',
+        state: p.state ?? null,
+        gpa: p.gpa ?? null,
+        gradYear: p.gradYear ?? null,
+        rating: computeRating(p.g5Rating, p.xpPoints),
+        stars: p.g5Rating ?? null,
+        xpPoints: p.xpPoints ?? 0,
+        segment: p.segment ?? null,
+        skillTier: p.skillTier ?? null,
+        eventCohort: typeof prefs.eventCohort === 'string' ? prefs.eventCohort : null,
+        verifiedCombine: Boolean(prefs.verifiedCombine),
+        change: 0,
+        verified: p.verificationStatus === 'verified',
+      };
+    });
 
     if (position && position !== 'All') {
       ranked = ranked.filter(r => r.position === position);
@@ -98,13 +111,50 @@ router.get('/', async (req, res) => {
     const q = typeof search === 'string' ? search.trim().toLowerCase() : '';
     if (q) {
       ranked = ranked.filter(r =>
-        r.name.toLowerCase().includes(q) || r.school.toLowerCase().includes(q));
+        r.name.toLowerCase().includes(q)
+        || r.school.toLowerCase().includes(q)
+        || (r.state ?? '').toLowerCase().includes(q));
     }
 
     const total = ranked.length;
     const totalPages = Math.max(1, Math.ceil(total / limitNum));
     const offset = (page - 1) * limitNum;
-    const data = ranked.slice(offset, offset + limitNum);
+    const pageSlice = ranked.slice(offset, offset + limitNum);
+
+    // Enrich only the sliced page with latest combine stats when recorded.
+    const combineByPlayer = new Map<number, {
+      fortyDash: string | null;
+      vertical: string | null;
+      broadJump: string | null;
+      shuttle: string | null;
+    }>();
+    if (pageSlice.length > 0) {
+      const combineRows = await db
+        .select({
+          playerId: schema.combineStats.playerId,
+          fortyDash: schema.combineStats.fortyDash,
+          vertical: schema.combineStats.vertical,
+          broadJump: schema.combineStats.broadJump,
+          shuttle: schema.combineStats.shuttle,
+        })
+        .from(schema.combineStats)
+        .orderBy(desc(schema.combineStats.id));
+      for (const c of combineRows) {
+        if (c.playerId != null && !combineByPlayer.has(c.playerId)) {
+          combineByPlayer.set(c.playerId, {
+            fortyDash: c.fortyDash,
+            vertical: c.vertical,
+            broadJump: c.broadJump,
+            shuttle: c.shuttle,
+          });
+        }
+      }
+    }
+
+    const data = pageSlice.map((r) => ({
+      ...r,
+      combineStats: combineByPlayer.get(r.id) ?? null,
+    }));
 
     res.json({ success: true, data, total, totalPages, page });
   } catch (error) {

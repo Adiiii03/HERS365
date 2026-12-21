@@ -28,6 +28,7 @@ import { messageRateLimit } from './middleware/messageRateLimit';
 import { parseIdParam } from './lib/parseIdParam';
 import { parseIntQuery, parseFloatQuery, clampIntQuery } from './lib/queryParam';
 import { recordCoachEvent } from './lib/coachEvents';
+import { computeRating } from './api/rankings';
 
 const router = express.Router();
 
@@ -194,6 +195,7 @@ function buildCombineData(
 // `demo` is REQUIRED (no default) so every call site is forced to pass it; a
 // silent default would leak fabricated stats to real coaches.
 function mapPlayerToScout(p: any, demo: boolean, realCombine: CombineRow | null = null) {
+  const prefs = (p.preferences ?? {}) as Record<string, unknown>;
   // Always-real fields, shared by both paths.
   const base = {
     id: p.id,
@@ -203,6 +205,11 @@ function mapPlayerToScout(p: any, demo: boolean, realCombine: CombineRow | null 
     city: p.city || '',
     school: p.school || '',
     gradYear: p.gradYear || null,
+    rating: computeRating(p.g5Rating, p.xpPoints),
+    xpPoints: p.xpPoints ?? 0,
+    segment: p.segment ?? null,
+    verifiedCombine: Boolean(prefs.verifiedCombine),
+    eventCohort: typeof prefs.eventCohort === 'string' ? prefs.eventCohort : null,
     verified: p.verificationStatus === 'verified',
     committed: false,
     nilPoints: p.nilPoints ?? 0,
@@ -401,7 +408,7 @@ router.get('/players/search', async (req, res) => {
     }));
 
     let results = rowsWithThumbs
-      .filter((p) => p.name && p.position) // skip incomplete / test rows
+      .filter((p) => Boolean(p.name)) // allow roster/combine athletes whose position is not yet set ('ATH' default)
       .map((p) => mapPlayerToScout(p, demo, combineByPlayer.get(p.id) ?? null));
 
     // Apply filters
@@ -587,6 +594,8 @@ router.get('/grid-feed', async (req, res) => {
       playerPosition: schema.players.position,
       playerState: schema.players.state,
       playerSchool: schema.players.school,
+      playerG5Rating: schema.players.g5Rating,
+      playerXpPoints: schema.players.xpPoints,
       profileImage: schema.players.profileImage,
       preferences: schema.players.preferences,
     })
@@ -621,9 +630,10 @@ router.get('/grid-feed', async (req, res) => {
       player: {
         id: h.playerId,
         name: h.playerName,
-        position: h.playerPosition,
+        position: h.playerPosition || 'ATH',
         state: h.playerState,
         school: h.playerSchool,
+        rating: computeRating(h.playerG5Rating, h.playerXpPoints),
         profileImage: h.profileImage,
       },
     }));
@@ -1216,7 +1226,7 @@ router.get('/player-clips', async (req, res) => {
     const rowsRaw = await db.select().from(schema.players);
     const rows = rowsRaw.filter((p) => {
       const prefs = (p.preferences ?? {}) as Record<string, unknown>;
-      return prefs.coachDiscoverable !== false && p.name && p.position;
+      return prefs.coachDiscoverable !== false && Boolean(p.name);
     });
 
     const thumbnailByPlayer = new Map<number, string>();
@@ -1251,9 +1261,12 @@ router.get('/player-clips', async (req, res) => {
         state: s.state,
         gradYear: s.gradYear,
         stars: s.stars,
+        rating: s.rating,
         breakoutScore: s.breakoutScore,
         verified: s.verified,
-        title: s.archetype && s.archetype !== '\u2014' ? s.archetype : `${s.position} \u00b7 ${s.school}`,
+        title: s.archetype && s.archetype !== '\u2014'
+          ? s.archetype
+          : ([s.position, s.school || s.state].filter((v) => v && v !== '—').join(' · ') || 'Prospect'),
         thumbnailUrl: s.highlightThumbnailUrl || s.profileImage || '',
       }));
 

@@ -27,9 +27,18 @@ type RankedPlayer = {
   name: string;
   school: string;
   position: string;
+  state?: string | null;
   gpa: string | null;
   gradYear: number | null;
   rating: number;
+  stars?: number | null;
+  verifiedCombine?: boolean;
+  combineStats?: {
+    fortyDash?: string | null;
+    vertical?: string | null;
+    broadJump?: string | null;
+    shuttle?: string | null;
+  } | null;
   verified: boolean;
 };
 
@@ -39,9 +48,18 @@ interface RankingsRow {
   name: string;
   school?: string;
   position?: string;
+  state?: string | null;
   gpa?: string | null;
   gradYear?: number | null;
   rating?: number;
+  stars?: number | null;
+  verifiedCombine?: boolean;
+  combineStats?: {
+    fortyDash?: string | null;
+    vertical?: string | null;
+    broadJump?: string | null;
+    shuttle?: string | null;
+  } | null;
   verified?: boolean;
   verificationStatus?: string;
 }
@@ -139,9 +157,13 @@ export const Rankings = () => {
                 name: p.name,
                 school: p.school ?? '',
                 position: p.position ?? '–',
+                state: p.state ?? null,
                 gpa: p.gpa ?? null,
                 gradYear: p.gradYear ?? null,
                 rating: p.rating ?? 0,
+                stars: p.stars ?? null,
+                verifiedCombine: Boolean(p.verifiedCombine),
+                combineStats: p.combineStats ?? null,
                 verified: p.verified ?? p.verificationStatus === 'verified',
               })),
             );
@@ -466,7 +488,11 @@ export const Rankings = () => {
                         whiteSpace: 'nowrap',
                       }}
                     >
-                      {p.position} | {p.school}
+                      {[
+                        p.position && p.position !== '–' ? p.position : null,
+                        p.school || p.state || null,
+                        p.verifiedCombine ? 'Combine Verified' : null,
+                      ].filter(Boolean).join(' • ') || 'HERS365 Prospect'}
                     </div>
                   </div>
                 </div>
@@ -645,7 +671,12 @@ export const Rankings = () => {
                       whiteSpace: 'nowrap',
                     }}
                   >
-                    {p.school}
+                    {[
+                      p.school,
+                      p.state,
+                      p.combineStats?.fortyDash ? `40yd ${p.combineStats.fortyDash}s` : null,
+                      p.verifiedCombine ? 'Combine Verified' : null,
+                    ].filter(Boolean).join(' • ') || 'HERS365 Prospect'}
                   </div>
                 </div>
               </div>

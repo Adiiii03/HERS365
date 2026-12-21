@@ -45,7 +45,6 @@ const pageTransition = {
 export const Layout = () => {
   const location  = useLocation();
   const navigate  = useNavigate();
-  const [mode, setMode] = useState<'athlete' | 'coach'>('athlete');
   const [isBurgerOpen, setIsBurgerOpen] = useState(false);
 
   const { user, logout } = useAuth();
@@ -146,7 +145,7 @@ export const Layout = () => {
         }}
       >
         {/* Logo */}
-        <div style={{ marginBottom: 20, paddingLeft: 4 }}>
+        <div style={{ marginBottom: 28, paddingLeft: 4 }}>
           <span style={{
             fontFamily: 'Barlow Condensed, sans-serif',
             fontWeight: 900,
@@ -157,46 +156,6 @@ export const Layout = () => {
           }}>
             HERS<span style={{ color: '#8B3BFF' }}>365</span>
           </span>
-        </div>
-
-        {/* ATHLETE / COACH switch */}
-        <div style={{
-          display: 'flex',
-          background: '#161616',
-          borderRadius: 9999,
-          padding: 3,
-          marginBottom: 32,
-        }}>
-          <motion.button
-            whileTap={{ scale: 0.95 }}
-            onClick={() => setMode('athlete')}
-            style={{
-              flex: 1, padding: '6px 0', borderRadius: 9999,
-              background: mode === 'athlete' ? '#8B3BFF' : 'transparent',
-              color: mode === 'athlete' ? '#fff' : '#555',
-              fontSize: '0.68rem', fontWeight: 800, letterSpacing: '0.08em',
-              textTransform: 'uppercase', border: 'none', cursor: 'pointer',
-              transition: 'background 0.2s, color 0.2s',
-            }}
-          >
-            ATHLETE
-          </motion.button>
-          <motion.button
-            whileTap={{ scale: 0.95 }}
-            onClick={() => {
-              const hasCoach = localStorage.getItem('coachToken');
-              navigate(hasCoach ? '/coach/dashboard' : '/coach/login');
-            }}
-            style={{
-              flex: 1, padding: '6px 0', borderRadius: 9999,
-              background: 'transparent', color: '#555',
-              fontSize: '0.68rem', fontWeight: 800, letterSpacing: '0.08em',
-              textTransform: 'uppercase', border: 'none', cursor: 'pointer',
-              transition: 'background 0.2s, color 0.2s',
-            }}
-          >
-            COACH
-          </motion.button>
         </div>
 
         {/* Nav */}

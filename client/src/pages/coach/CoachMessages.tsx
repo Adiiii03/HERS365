@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { gsap } from 'gsap';
 import * as THREE from 'three';
 import { useNotifications } from '../../context/NotificationContext';
+import { coachFetch } from '../../lib/api';
 import { colors, type as typography } from '../../lib/tokens';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -38,25 +39,7 @@ type PlayerResult = {
   gradYear?: number;
 };
 
-// ── Coach auth fetch ──────────────────────────────────────────────────────────
-
-async function coachFetch<T = unknown>(path: string, opts: RequestInit = {}): Promise<T> {
-  const token = localStorage.getItem('coachToken');
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...(opts.headers as Record<string, string>),
-  };
-  if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(path, { ...opts, headers });
-  const text = await res.text();
-  const data = text ? JSON.parse(text) : null;
-  if (!res.ok) {
-    const e: any = new Error(data?.error || `Request failed (${res.status})`);
-    e.status = res.status;
-    throw e;
-  }
-  return data as T;
-}
+// ── Coach auth fetch (shared via lib/api) ──────────────────────────────────────
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 

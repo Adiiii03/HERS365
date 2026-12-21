@@ -1,5 +1,6 @@
 export interface ApiError extends Error {
   status: number;
+  code?: string;
 }
 
 // Catch blocks see `unknown` under strict TS. This narrows safely so screens
@@ -7,6 +8,14 @@ export interface ApiError extends Error {
 export function errorMessage(err: unknown, fallback = 'Something went wrong'): string {
   if (err instanceof Error && err.message) return err.message;
   return fallback;
+}
+
+export function isPendingVerificationError(err: unknown): boolean {
+  return Boolean(
+    err &&
+    typeof err === 'object' &&
+    ((err as ApiError).code === 'COACH_PENDING_VERIFICATION' || (err as ApiError).status === 403)
+  ) && (err as ApiError).code === 'COACH_PENDING_VERIFICATION';
 }
 
 // Access tokens are short lived (1h). On a 401 we try one silent refresh via
@@ -21,12 +30,9 @@ export function getApiUrl(path: string): string {
   return path.startsWith('http://') || path.startsWith('https://') ? path : `${apiBase}${path}`;
 }
 
-// Access tokens are short lived (1h). On a 401 we try one silent refresh via
-// the httpOnly refreshToken cookie, then retry the original request once.
-// A shared in flight promise keeps concurrent 401s from racing the rotation.
 let refreshPromise: Promise<string | null> | null = null;
 
-async function refreshAccessToken(): Promise<string | null> {
+async function refreshAccessToken(storageKey: 'token' | 'coachToken' = 'token'): Promise<string | null> {
   if (!refreshPromise) {
     refreshPromise = (async () => {
       try {
@@ -37,7 +43,7 @@ async function refreshAccessToken(): Promise<string | null> {
         if (!res.ok) return null;
         const data = await res.json();
         if (data?.token) {
-          localStorage.setItem('token', data.token);
+          localStorage.setItem(storageKey, data.token);
           return data.token as string;
         }
         return null;
@@ -51,8 +57,14 @@ async function refreshAccessToken(): Promise<string | null> {
   return refreshPromise;
 }
 
-// Wraps fetch: injects the Bearer token, sends/parses JSON, and throws on non-2xx.
-export async function apiFetch<T = any>(path: string, opts: RequestInit = {}): Promise<T> {
+async function fetchWithBearer<T = any>(
+  path: string,
+  opts: RequestInit,
+  storageKey: 'token' | 'coachToken',
+  fallbackStorageKey: 'coachToken' | null,
+  expiredEvent: string,
+  clearKeys: string[],
+): Promise<T> {
   const targetUrl = getApiUrl(path);
 
   const doFetch = async (token: string | null) => {
@@ -64,29 +76,47 @@ export async function apiFetch<T = any>(path: string, opts: RequestInit = {}): P
     return fetch(targetUrl, { ...opts, headers });
   };
 
-  const hadUserToken = Boolean(localStorage.getItem('token'));
-  let res = await doFetch(localStorage.getItem('token') || localStorage.getItem('coachToken'));
+  const hadPrimaryToken = Boolean(localStorage.getItem(storageKey));
+  const initialToken =
+    localStorage.getItem(storageKey) || (fallbackStorageKey ? localStorage.getItem(fallbackStorageKey) : null);
+  let res = await doFetch(initialToken);
 
   if (res.status === 401 && !path.startsWith('/api/auth/')) {
-    const newToken = await refreshAccessToken();
+    const newToken = await refreshAccessToken(storageKey);
     if (newToken) {
       res = await doFetch(newToken);
-    } else if (hadUserToken) {
-      localStorage.removeItem('token');
-      localStorage.removeItem('user');
+    } else if (hadPrimaryToken) {
+      clearKeys.forEach((k) => localStorage.removeItem(k));
       if (typeof window !== 'undefined') {
-        window.dispatchEvent(new Event('hers:session-expired'));
+        window.dispatchEvent(new Event(expiredEvent));
       }
     }
   }
 
   const text = await res.text();
-  const data = text ? JSON.parse(text) : null;
+  let data: any = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
 
   if (!res.ok) {
     const err = new Error(data?.error || data?.message || `Request failed (${res.status})`) as ApiError;
     err.status = res.status;
+    if (data?.code) err.code = data.code;
     throw err;
   }
   return data as T;
+}
+
+// Wraps fetch: injects the Bearer token, sends/parses JSON, and throws on non-2xx.
+export async function apiFetch<T = any>(path: string, opts: RequestInit = {}): Promise<T> {
+  return fetchWithBearer<T>(path, opts, 'token', 'coachToken', 'hers:session-expired', ['token', 'user']);
+}
+
+// Shared Coach Portal fetch: uses coachToken, silently refreshes on 401, and
+// redirects out of stale sessions instead of leaving pages blank or stuck loading.
+export async function coachFetch<T = any>(path: string, opts: RequestInit = {}): Promise<T> {
+  return fetchWithBearer<T>(path, opts, 'coachToken', null, 'hers:coach-session-expired', ['coachToken', 'coachUser']);
 }

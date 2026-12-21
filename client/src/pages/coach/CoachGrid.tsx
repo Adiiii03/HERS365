@@ -3,6 +3,8 @@ import { motion } from 'framer-motion';
 import { Link } from 'react-router-dom';
 import { Plus, Trophy, Play } from 'lucide-react';
 import { Card, Badge } from '../../components/ui';
+import { coachFetch, isPendingVerificationError } from '../../lib/api';
+import { PendingCoachBanner } from '../../components/coach/PendingCoachBanner';
 import { isDemoCoach } from '../../components/coach/demoCoach';
 import { demoHeadshot, demoFeed } from '../../components/coach/demoImages';
 import { colors, type as t } from '../../lib/tokens';
@@ -35,6 +37,7 @@ interface GridFeedItem {
     position: string | null;
     state: string | null;
     school: string | null;
+    rating?: number | null;
     profileImage: string | null;
   };
 }
@@ -66,25 +69,16 @@ export const CoachGrid = () => {
     let ignore = false;
     if (!token) return;
 
-    const qs = scope === 'all' ? '?scope=all&limit=30' : '?limit=30';
-    fetch(`/api/coach/grid-feed${qs}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then(async (res) => {
+    const qs = scope === 'all' ? '?scope=all&limit=50' : '?limit=50';
+    coachFetch<{ feed?: GridFeedItem[] }>(`/api/coach/grid-feed${qs}`)
+      .then((data) => {
         if (ignore) return;
-        if (res.status === 403) {
-          const body = await res.json().catch(() => ({}));
-          if (body?.code === 'COACH_PENDING_VERIFICATION') setPendingVerification(true);
-          setFeed([]);
-          return;
-        }
-        if (res.ok) {
-          const data = await res.json();
-          setFeed(Array.isArray(data?.feed) ? data.feed : []);
-        }
+        setFeed(Array.isArray(data?.feed) ? data.feed : []);
       })
-      .catch(() => {
-        if (!ignore) setFeed([]);
+      .catch((err) => {
+        if (ignore) return;
+        if (isPendingVerificationError(err)) setPendingVerification(true);
+        setFeed([]);
       })
       .finally(() => {
         if (!ignore) setLoadedScope(scope);
@@ -105,7 +99,7 @@ export const CoachGrid = () => {
           name: item.player.name,
           position: item.player.position || 'ATH',
           city: [item.player.school, item.player.state].filter(Boolean).join(', ') || '',
-          score: null,
+          score: item.player.rating ?? null,
           online: true,
           profileImage: item.player.profileImage,
         },
@@ -264,12 +258,7 @@ export const CoachGrid = () => {
         </div>
 
         {pendingVerification ? (
-          <Card className="p-6 text-center">
-            <p className="text-sm font-semibold text-white mb-1">Your coach account is pending verification</p>
-            <p className="text-sm" style={{ color: colors.textSecondary }}>
-              Once an admin verifies your account, athlete highlight drops will appear here automatically.
-            </p>
-          </Card>
+          <PendingCoachBanner />
         ) : loading ? (
           <p className="text-sm py-8 text-center" style={{ color: colors.textTertiary }}>
             Loading athlete highlights...

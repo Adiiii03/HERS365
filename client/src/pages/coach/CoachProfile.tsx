@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { User, Mail, School, Award, Shield, Save, ArrowLeft, BadgeCheck } from 'lucide-react';
 import { useNotifications } from '../../context/NotificationContext';
+import { coachFetch } from '../../lib/api';
 import { Button } from '../../components/ui';
 
 interface CoachProfile {
@@ -53,12 +54,12 @@ export function CoachProfile() {
   const fetchStats = async () => {
     setStatsLoading(true);
     try {
-      const token = localStorage.getItem('coachToken');
-      const res = await fetch('/api/coach/analytics', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) throw new Error('stats unavailable');
-      const data = await res.json();
+      const data = await coachFetch<{
+        boardCount?: number;
+        playersContacted?: number;
+        recruitingPipeline?: { offered?: number };
+        messagesSent?: number;
+      }>('/api/coach/analytics');
       setStats({
         onBoard: Number(data?.boardCount ?? 0),
         contacted: Number(data?.playersContacted ?? 0),
@@ -76,15 +77,7 @@ export function CoachProfile() {
     setLoading(true);
     setError(null);
     try {
-      const token = localStorage.getItem('coachToken');
-      const res = await fetch('/api/coach/profile', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data?.error || 'Failed to load profile');
-      }
-      const data = await res.json();
+      const data = await coachFetch<CoachProfile>('/api/coach/profile');
       setProfile(data);
       setForm({
         name: data.name || '',
@@ -106,7 +99,6 @@ export function CoachProfile() {
     setSaveStatus('saving');
     setError(null);
     try {
-      const token = localStorage.getItem('coachToken');
       const body: Record<string, any> = { name: form.name };
       if (form.university) body.university = form.university;
       if (form.division) body.division = form.division;
@@ -117,21 +109,11 @@ export function CoachProfile() {
         body.recruitingStates = form.recruitingStates.split(',').map((s) => s.trim()).filter(Boolean);
       }
 
-      const res = await fetch('/api/coach/profile', {
+      const updated = await coachFetch<CoachProfile>('/api/coach/profile', {
         method: 'PUT',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
         body: JSON.stringify(body),
       });
 
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data?.error || 'Failed to save profile');
-      }
-
-      const updated = await res.json();
       setProfile(updated);
       setSaveStatus('saved');
       showNotification('success', 'Profile Saved', 'Your coach profile has been updated.');

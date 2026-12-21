@@ -3,6 +3,8 @@ import { useParams, Link } from 'react-router-dom';
 import { Eye, Heart, MessageSquare, Award, Star, Users, MapPin, GraduationCap, Ruler, Weight, Target } from 'lucide-react';
 import type { PlayerProfile } from '../../types';
 import { useNotifications } from '../../context/NotificationContext';
+import { coachFetch, isPendingVerificationError } from '../../lib/api';
+import { PendingCoachBanner } from '../../components/coach/PendingCoachBanner';
 import { Button } from '../../components/ui';
 
 export function CoachPlayerProfile() {
@@ -11,6 +13,7 @@ export function CoachPlayerProfile() {
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('overview');
   const [isSaved, setIsSaved] = useState(false);
+  const [pendingVerification, setPendingVerification] = useState(false);
   const { showNotification } = useNotifications();
 
   useEffect(() => {
@@ -24,13 +27,8 @@ export function CoachPlayerProfile() {
   // reads "Saved" instead of always defaulting to "Save Player".
   const fetchSavedState = async (playerId: number) => {
     try {
-      const token = localStorage.getItem('coachToken');
-      const response = await fetch('/api/coach/board', {
-        headers: { 'Authorization': `Bearer ${token}` },
-      });
-      if (!response.ok) return;
-      const data = await response.json();
-      const board: Array<{ athleteId: number }> = Array.isArray(data?.board) ? data.board : [];
+      const data = await coachFetch<{ board?: Array<{ athleteId: number }> }>('/api/coach/board');
+      const board = Array.isArray(data?.board) ? data.board : [];
       setIsSaved(board.some((entry) => entry.athleteId === playerId));
     } catch {
       // Non-fatal: leave the button in its default state on a board read failure.
@@ -39,18 +37,13 @@ export function CoachPlayerProfile() {
 
   const fetchPlayerProfile = async (playerId: number) => {
     try {
-      const token = localStorage.getItem('coachToken');
-      const response = await fetch(`/api/coach/players/${playerId}`, {
-        headers: {
-          'Authorization': `Bearer ${token}`,
-        },
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        setPlayer(data);
+      const data = await coachFetch<PlayerProfile>(`/api/coach/players/${playerId}`);
+      setPlayer(data);
+    } catch (err) {
+      if (isPendingVerificationError(err)) {
+        setPendingVerification(true);
+        return;
       }
-    } catch {
       showNotification('error', 'Load Failed', 'Could not load player profile. Please try again.');
     } finally {
       setLoading(false);
@@ -61,22 +54,12 @@ export function CoachPlayerProfile() {
     if (!player) return;
 
     try {
-      const token = localStorage.getItem('coachToken');
       if (isSaved) {
-        await fetch(`/api/coach/players/${player.id}/save`, {
-          method: 'DELETE',
-          headers: {
-            'Authorization': `Bearer ${token}`,
-          },
-        });
+        await coachFetch(`/api/coach/players/${player.id}/save`, { method: 'DELETE' });
         setIsSaved(false);
       } else {
-        await fetch(`/api/coach/players/${player.id}/save`, {
+        await coachFetch(`/api/coach/players/${player.id}/save`, {
           method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${token}`,
-            'Content-Type': 'application/json',
-          },
           body: JSON.stringify({ tier: 'watching' }),
         });
         setIsSaved(true);
@@ -92,13 +75,8 @@ export function CoachPlayerProfile() {
     const message = `Hi ${player.name}, I'm interested in recruiting you for our program. I'd love to discuss your future and how you might fit with our team.`;
 
     try {
-      const token = localStorage.getItem('coachToken');
-      await fetch(`/api/coach/contact/${player.id}`, {
+      await coachFetch(`/api/coach/contact/${player.id}`, {
         method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
         body: JSON.stringify({ message }),
       });
 
@@ -121,6 +99,17 @@ export function CoachPlayerProfile() {
     return (
       <div className="min-h-screen bg-surface text-ink flex items-center justify-center">
         <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-accent-500"></div>
+      </div>
+    );
+  }
+
+  if (pendingVerification) {
+    return (
+      <div className="min-h-screen bg-surface text-ink p-8 max-w-4xl mx-auto">
+        <PendingCoachBanner />
+        <Link to="/coach/search" className="text-accent-400 hover:text-accent-300">
+          ← Back to Search
+        </Link>
       </div>
     );
   }
@@ -179,27 +168,36 @@ export function CoachPlayerProfile() {
                   )}
                 </div>
 
-                <div className="flex items-center gap-6 text-ink-muted mb-3">
+                <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-ink-muted mb-3">
                   <span className="flex items-center gap-2">
                     <Users className="w-4 h-4" />
-                    {player.position}
+                    {player.position || 'ATH'}
                   </span>
-                  <span className="flex items-center gap-2">
-                    <MapPin className="w-4 h-4" />
-                    {player.city}, {player.state}
-                  </span>
-                  <span className="flex items-center gap-2">
-                    <GraduationCap className="w-4 h-4" />
-                    {player.school} • Class of {player.gradYear}
-                  </span>
+                  {(player.city || (player.state && player.state !== '—')) && (
+                    <span className="flex items-center gap-2">
+                      <MapPin className="w-4 h-4" />
+                      {[player.city, player.state && player.state !== '—' ? player.state : ''].filter(Boolean).join(', ')}
+                    </span>
+                  )}
+                  {(player.school || player.gradYear) && (
+                    <span className="flex items-center gap-2">
+                      <GraduationCap className="w-4 h-4" />
+                      {[player.school, player.gradYear ? `Class of ${player.gradYear}` : null].filter(Boolean).join(' • ')}
+                    </span>
+                  )}
                 </div>
 
-                <div className="flex items-center gap-4">
+                <div className="flex flex-wrap items-center gap-4">
                   <div className="flex items-center gap-1">
-                    {renderStars(player.stars)}
+                    {renderStars(player.stars ?? 0)}
                   </div>
-                  <span className="text-green-400 font-semibold">Breakout Score: {player.breakoutScore}</span>
-                  <span className="text-yellow-400 font-semibold">NIL Points: {player.nilPoints.toLocaleString()}</span>
+                  {player.rating != null && (
+                    <span className="text-accent-400 font-semibold">G5 Index: {player.rating}</span>
+                  )}
+                  {player.breakoutScore != null && (
+                    <span className="text-green-400 font-semibold">Breakout Score: {player.breakoutScore}</span>
+                  )}
+                  <span className="text-yellow-400 font-semibold">NIL Points: {(player.nilPoints ?? 0).toLocaleString()}</span>
                 </div>
               </div>
             </div>
@@ -248,11 +246,13 @@ export function CoachPlayerProfile() {
                 <h3 className="font-display uppercase tracking-tight text-xl font-semibold text-ink mb-4">Quick Stats</h3>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                   <div className="bg-surface-hover rounded-lg p-4">
-                    <div className="text-2xl font-bold text-green-400 mb-1">{player.breakoutScore}</div>
-                    <div className="text-ink-muted">Breakout Score</div>
+                    <div className="text-2xl font-bold text-green-400 mb-1">
+                      {player.rating ?? player.breakoutScore ?? '—'}
+                    </div>
+                    <div className="text-ink-muted">{player.rating != null ? 'G5 Index' : 'Breakout Score'}</div>
                   </div>
                   <div className="bg-surface-hover rounded-lg p-4">
-                    <div className="text-2xl font-bold text-yellow-400 mb-1">{player.nilPoints.toLocaleString()}</div>
+                    <div className="text-2xl font-bold text-yellow-400 mb-1">{(player.nilPoints ?? 0).toLocaleString()}</div>
                     <div className="text-ink-muted">NIL Points</div>
                   </div>
                   <div className="bg-surface-hover rounded-lg p-4">
@@ -270,21 +270,21 @@ export function CoachPlayerProfile() {
                       <Ruler className="w-5 h-5 text-ink-muted" />
                       <span className="text-ink-muted">Height</span>
                     </div>
-                    <div className="text-xl font-semibold text-ink">{player.height}</div>
+                    <div className="text-xl font-semibold text-ink">{player.height ?? 'Not measured'}</div>
                   </div>
                   <div className="bg-surface-hover rounded-lg p-4">
                     <div className="flex items-center gap-2 mb-2">
                       <Weight className="w-5 h-5 text-ink-muted" />
                       <span className="text-ink-muted">Weight</span>
                     </div>
-                    <div className="text-xl font-semibold text-ink">{player.weight} lbs</div>
+                    <div className="text-xl font-semibold text-ink">{player.weight != null ? `${player.weight} lbs` : 'Not measured'}</div>
                   </div>
                   <div className="bg-surface-hover rounded-lg p-4">
                     <div className="flex items-center gap-2 mb-2">
                       <Users className="w-5 h-5 text-ink-muted" />
                       <span className="text-ink-muted">Archetype</span>
                     </div>
-                    <div className="text-xl font-semibold text-ink">{player.archetype}</div>
+                    <div className="text-xl font-semibold text-ink">{player.archetype || player.segment?.replace('_', ' ') || '—'}</div>
                   </div>
                 </div>
               </div>
@@ -309,62 +309,70 @@ export function CoachPlayerProfile() {
           {activeTab === 'stats' && (
             <div>
               <h3 className="font-display uppercase tracking-tight text-xl font-semibold text-ink mb-6">Season Statistics</h3>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left">
-                  <thead>
-                    <tr className="border-b border-surface-border">
-                      <th className="pb-3 text-ink-muted font-medium">Category</th>
-                      <th className="pb-3 text-ink-muted font-medium">Stat</th>
-                      <th className="pb-3 text-ink-muted font-medium">Value</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-surface-border">
-                    {player.stats && Object.entries(player.stats).map(([key, value]) => (
-                      <tr key={key} className="py-3">
-                        <td className="py-3 text-ink capitalize">{key.replace(/([A-Z])/g, ' $1')}</td>
-                        <td className="py-3 text-ink-muted">{key}</td>
-                        <td className="py-3 text-ink font-semibold">{value || 'N/A'}</td>
+              {player.stats && Object.keys(player.stats).length > 0 ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left">
+                    <thead>
+                      <tr className="border-b border-surface-border">
+                        <th className="pb-3 text-ink-muted font-medium">Category</th>
+                        <th className="pb-3 text-ink-muted font-medium">Stat</th>
+                        <th className="pb-3 text-ink-muted font-medium">Value</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody className="divide-y divide-surface-border">
+                      {Object.entries(player.stats).map(([key, value]) => (
+                        <tr key={key} className="py-3">
+                          <td className="py-3 text-ink capitalize">{key.replace(/([A-Z])/g, ' $1')}</td>
+                          <td className="py-3 text-ink-muted">{key}</td>
+                          <td className="py-3 text-ink font-semibold">{value || 'N/A'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="text-ink-muted">No verified game statistics recorded yet.</p>
+              )}
             </div>
           )}
 
           {activeTab === 'measurements' && (
             <div>
               <h3 className="font-display uppercase tracking-tight text-xl font-semibold text-ink mb-6">Combine Measurements</h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {player.combineStats && Object.entries(player.combineStats)
-                  .filter(([key]) => key !== 'verified')
-                  .map(([key, raw]) => {
-                    const entry: unknown = raw;
-                    const isTagged =
-                      entry !== null &&
-                      typeof entry === 'object' &&
-                      'value' in (entry as Record<string, unknown>);
-                    const displayValue = isTagged
-                      ? (entry as { value: string | number | null }).value
-                      : (entry as string | number | null | undefined);
-                    const source = isTagged
-                      ? (entry as { source?: string | null }).source
-                      : null;
-                    return (
-                      <div key={key} className="bg-surface-hover rounded-lg p-4">
-                        <div className="flex items-center justify-between gap-2 mb-1">
-                          <span className="text-ink-muted capitalize">{key.replace(/([A-Z])/g, ' $1')}</span>
-                          {source && (
-                            <span className="text-[11px] uppercase tracking-wider text-ink-muted">
-                              {source.replace('_', ' ')}
-                            </span>
-                          )}
+              {player.combineStats ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {Object.entries(player.combineStats)
+                    .filter(([key]) => key !== 'verified')
+                    .map(([key, raw]) => {
+                      const entry: unknown = raw;
+                      const isTagged =
+                        entry !== null &&
+                        typeof entry === 'object' &&
+                        'value' in (entry as Record<string, unknown>);
+                      const displayValue = isTagged
+                        ? (entry as { value: string | number | null }).value
+                        : (entry as string | number | null | undefined);
+                      const source = isTagged
+                        ? (entry as { source?: string | null }).source
+                        : null;
+                      return (
+                        <div key={key} className="bg-surface-hover rounded-lg p-4">
+                          <div className="flex items-center justify-between gap-2 mb-1">
+                            <span className="text-ink-muted capitalize">{key.replace(/([A-Z])/g, ' $1')}</span>
+                            {source && (
+                              <span className="text-[11px] uppercase tracking-wider text-ink-muted">
+                                {source.replace('_', ' ')}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-xl font-semibold text-ink">{displayValue || 'Not measured'}</div>
                         </div>
-                        <div className="text-xl font-semibold text-ink">{displayValue || 'N/A'}</div>
-                      </div>
-                    );
-                  })}
-              </div>
+                      );
+                    })}
+                </div>
+              ) : (
+                <p className="text-ink-muted">No combine measurements recorded yet.</p>
+              )}
             </div>
           )}
 
@@ -374,15 +382,26 @@ export function CoachPlayerProfile() {
               {player.highlights.length > 0 ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   {player.highlights.map((highlight, index) => (
-                    <div key={index} className="bg-surface-hover rounded-lg overflow-hidden">
-                      <div className="aspect-video bg-surface flex items-center justify-center">
-                        <div className="text-center text-ink">
-                          <Award className="w-12 h-12 mx-auto mb-2 opacity-50" />
-                          <p className="text-sm">Video Preview</p>
-                        </div>
+                    <div key={highlight.id ?? index} className="bg-surface-hover rounded-lg overflow-hidden">
+                      <div className="aspect-video bg-black flex items-center justify-center">
+                        {highlight.url ? (
+                          <video
+                            src={highlight.url}
+                            poster={highlight.thumbnailUrl || undefined}
+                            controls
+                            playsInline
+                            preload="metadata"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <div className="text-center text-ink">
+                            <Award className="w-12 h-12 mx-auto mb-2 opacity-50" />
+                            <p className="text-sm">Video unavailable</p>
+                          </div>
+                        )}
                       </div>
                       <div className="p-4">
-                        <h4 className="text-ink font-medium mb-2">{highlight.title}</h4>
+                        <h4 className="text-ink font-medium mb-1">{highlight.title}</h4>
                         <p className="text-ink-muted text-sm">
                           {highlight.locked ? 'Premium Content - Contact Required' : 'Available to Coaches'}
                         </p>

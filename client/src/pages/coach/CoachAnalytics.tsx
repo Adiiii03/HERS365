@@ -11,6 +11,8 @@ import {
 } from 'lucide-react';
 import { Button, Card, EmptyState } from '../../components/ui';
 import { StatCardSkeleton, CardSkeleton } from '../../components/ui';
+import { PendingCoachBanner } from '../../components/coach/PendingCoachBanner';
+import { coachFetch, isPendingVerificationError } from '../../lib/api';
 import { colors, type as t } from '../../lib/tokens';
 import { fullPosition } from '../../components/coach/labels';
 import { isDemoCoach } from '../../components/coach/demoCoach';
@@ -33,17 +35,18 @@ type CoachAnalyticsResponse = {
   };
   weeklyActivity: { day: string; searches: number; views: number; saves: number }[];
   positionBreakdown: { position: string; count: number; percentage: number }[];
+  engagementTimeSeries?: {
+    date: string;
+    profileViews: number;
+    searches: number;
+    gridViews: number;
+    messagesSent: number;
+    totalInteractions: number;
+  }[];
 };
 
 async function fetchCoachAnalytics(): Promise<CoachAnalyticsResponse> {
-  const token = localStorage.getItem('coachToken');
-  const res = await fetch('/api/coach/analytics', {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
-  if (!res.ok) {
-    throw new Error(`Failed to load analytics (${res.status})`);
-  }
-  return res.json();
+  return coachFetch<CoachAnalyticsResponse>('/api/coach/analytics');
 }
 
 // Analytics needs more than one accent so a coach can tell series/categories apart. Violet is the
@@ -195,11 +198,13 @@ export function CoachAnalytics() {
     data: analytics,
     isLoading,
     isError,
+    error,
     refetch,
   } = useQuery<CoachAnalyticsResponse>({
     queryKey: ['coach', 'analytics'],
     queryFn: fetchCoachAnalytics,
     staleTime: 60_000,
+    retry: (count, err) => !isPendingVerificationError(err) && count < 1,
   });
 
   if (isLoading) {
@@ -218,6 +223,14 @@ export function CoachAnalytics() {
             ))}
           </div>
         </div>
+      </div>
+    );
+  }
+
+  if (isPendingVerificationError(error)) {
+    return (
+      <div className="min-h-screen px-6 lg:px-8 py-8" style={{ background: colors.surface0, color: colors.textPrimary }}>
+        <PendingCoachBanner />
       </div>
     );
   }
@@ -256,7 +269,7 @@ export function CoachAnalytics() {
     { label: 'Prospects', count: pipe.prospects, color: cat.violet, real: true },
     { label: 'Contacted', count: pipe.contacted, color: cat.cyan, real: true },
     { label: 'Offered', count: pipe.offered, color: cat.amber, real: true },
-    { label: 'Committed', count: pipe.committed, color: cat.emerald, real: false },
+    { label: 'Committed', count: pipe.committed, color: cat.emerald, real: true },
   ];
 
   const topStateMax = Math.max(1, ...analytics.topStates.map(s => s.players));
@@ -347,7 +360,7 @@ export function CoachAnalytics() {
               ))}
             </div>
             <p className="text-xs mt-5" style={{ color: colors.textTertiary }}>
-              Prospects, Contacted and Offered are live. Committed is coming soon.
+              Prospects, Contacted, Offered, and Committed counts are live from your Scouting Board.
             </p>
           </Card>
 
@@ -433,34 +446,45 @@ export function CoachAnalytics() {
           </Card>
         </div>
 
-        {/* Engagement Over Time — sample data for the demo coach only (clearly labeled); every other
-            coach / prod build keeps the honest empty state. */}
-        <Card className="p-6">
-          <div className="flex items-center justify-between mb-5">
-            <h3 className="text-2xl" style={{ ...displayHeading, color: colors.textPrimary }}>Engagement Over Time</h3>
-            <span
-              className="text-xs uppercase tracking-wide px-2.5 py-1 rounded-full"
-              style={{ background: colors.surface2, color: colors.textTertiary, border: `1px solid ${colors.border}` }}
-            >
-              {showSampleEngagement ? 'Sample' : 'Coming soon'}
-            </span>
-          </div>
-          {showSampleEngagement ? (
-            <div>
-              <EngagementAreaChart data={engagementSample} />
-              <p className="text-xs mt-2" style={{ color: colors.textTertiary }}>
-                Sample data, for preview. Live athlete-interest tracking is coming soon.
-              </p>
-            </div>
-          ) : (
-            <EmptyState
-              className="py-8"
-              icon={<TrendingUp className="w-10 h-10" />}
-              title="Athlete interest trend coming soon"
-              body="Once engagement tracking is live, athlete interest over time will chart here."
-            />
-          )}
-        </Card>
+        {/* Engagement Over Time — live 30-day series when available; sample preview for demo coach */}
+        {(() => {
+          const liveSeries = (analytics.engagementTimeSeries ?? []).map((pt) => ({
+            label: pt.date.slice(5),
+            value: pt.totalInteractions,
+          }));
+          const hasLiveEngagement = liveSeries.some((pt) => pt.value > 0);
+          const chartData = hasLiveEngagement ? liveSeries : (showSampleEngagement ? engagementSample : []);
+          return (
+            <Card className="p-6">
+              <div className="flex items-center justify-between mb-5">
+                <h3 className="text-2xl" style={{ ...displayHeading, color: colors.textPrimary }}>Engagement Over Time</h3>
+                <span
+                  className="text-xs uppercase tracking-wide px-2.5 py-1 rounded-full"
+                  style={{ background: colors.surface2, color: colors.textTertiary, border: `1px solid ${colors.border}` }}
+                >
+                  {hasLiveEngagement ? 'Last 30 days' : showSampleEngagement ? 'Sample' : 'No data yet'}
+                </span>
+              </div>
+              {chartData.length > 0 ? (
+                <div>
+                  <EngagementAreaChart data={chartData} />
+                  {!hasLiveEngagement && showSampleEngagement && (
+                    <p className="text-xs mt-2" style={{ color: colors.textTertiary }}>
+                      Sample data, for preview. Live activity will replace this once you scout.
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <EmptyState
+                  className="py-8"
+                  icon={<TrendingUp className="w-10 h-10" />}
+                  title="No engagement activity yet"
+                  body="Profile views, searches, Grid views, and coach messages from the last 30 days will chart here."
+                />
+              )}
+            </Card>
+          );
+        })()}
       </div>
     </div>
   );

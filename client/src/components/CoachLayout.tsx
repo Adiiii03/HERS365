@@ -8,6 +8,7 @@ import {
   ClipboardList,
   BarChart3,
   LayoutGrid,
+  Trophy,
   ShieldCheck,
   Settings,
   Bell,
@@ -50,6 +51,12 @@ export const CoachLayout = () => {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  useEffect(() => {
+    const onExpired = () => navigate('/coach/login');
+    window.addEventListener('hers:coach-session-expired', onExpired);
+    return () => window.removeEventListener('hers:coach-session-expired', onExpired);
+  }, [navigate]);
+
   const coachNotifications: { id: number; title: string; message: string; time: string; unread: boolean; action: string }[] = [];
 
   const unreadCount = coachNotifications.filter(n => n.unread).length;
@@ -57,7 +64,7 @@ export const CoachLayout = () => {
   const coachTabs: NavTab[] = [
     { icon: CircleGauge, label: 'Dash', path: '/coach/dashboard' },
     { icon: Search, label: 'Search', path: '/coach/search' },
-    { icon: Users, label: 'Roster', path: '/coach/roster' },
+    { icon: Trophy, label: 'Rankings', path: '/coach/rankings' },
     { icon: ClipboardList, label: 'Board', path: '/coach/board' },
     { icon: MessageSquare, label: 'Messages', path: '/coach/messages' },
   ];
@@ -66,6 +73,7 @@ export const CoachLayout = () => {
     { icon: CircleGauge, label: 'Dashboard', path: '/coach/dashboard' },
     { icon: LayoutGrid, label: 'The Grid', path: '/coach/grid' },
     { icon: Search, label: 'Player Search', path: '/coach/search' },
+    { icon: Trophy, label: 'Rankings', path: '/coach/rankings' },
     { icon: ClipboardList, label: 'Scouting Board', path: '/coach/board' },
     { icon: BarChart3, label: 'Analytics', path: '/coach/analytics' },
     { icon: Users, label: 'My Roster', path: '/coach/roster' },

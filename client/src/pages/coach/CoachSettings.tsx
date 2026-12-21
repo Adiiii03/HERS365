@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { User, Mail, School, Award, Bell, LogOut, Shield, Megaphone, Calendar } from 'lucide-react';
 import { useNotifications } from '../../context/NotificationContext';
+import { coachFetch } from '../../lib/api';
 import { Button } from '../../components/ui';
 
 interface CoachUser {
@@ -49,10 +50,9 @@ export function CoachSettings() {
 
   const handleSignOut = async () => {
     try {
-      await fetch('/api/auth/logout', {
+      await coachFetch('/api/auth/logout', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken: localStorage.getItem('coachToken') }),
+        credentials: 'include',
       });
     } catch {
       // Non-fatal: continue with local sign-out even if server revocation fails
