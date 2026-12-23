@@ -17,12 +17,13 @@ function authUser(req: Request): TokenPayload | undefined {
 // GET /api/programs — DB-backed list with optional filters
 router.get('/', async (req, res) => {
   try {
-    const { search, division, state, scholarship } = req.query;
+    const { search, division, state, conference, scholarship } = req.query;
 
     const conditions: ReturnType<typeof eq>[] = [eq(schema.teams.type, 'college')];
 
     if (division && division !== 'All') conditions.push(eq(schema.teams.division, String(division)));
     if (state && state !== 'All') conditions.push(eq(schema.teams.state, String(state)));
+    if (conference && conference !== 'All') conditions.push(ilike(schema.teams.conference, `%${String(conference)}%`));
     if (search) {
       const q = `%${String(search)}%`;
       conditions.push(

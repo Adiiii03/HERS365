@@ -2,9 +2,10 @@ import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import {
   GraduationCap, DollarSign, Clock, CheckCircle2,
-  XCircle, TrendingUp, Plus,
+  TrendingUp, Plus,
   ChevronRight, Award, Bookmark,
 } from 'lucide-react';
+import { UPDATED_SCHOLARSHIPS } from '../data/collegePrograms';
 
 const FLAME_C = '#8B3BFF';
 const INK_2 = '#111111';
@@ -39,7 +40,6 @@ const STATUS_ORDER: ScholarshipStatus[] = ['offer', 'interview', 'applied', 'tra
 export const ScholarshipTracker = () => {
   const [items, setItems] = useState<Scholarship[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<ScholarshipStatus | 'All'>('All');
   const [saving, setSaving] = useState<Record<number, boolean>>({});
   const [saved, setSaved] = useState<Record<number, boolean>>({});
@@ -51,13 +51,16 @@ export const ScholarshipTracker = () => {
       .then(r => r.json())
       .then(data => {
         if (data.success) {
-          setItems(data.data);
+          const rows = Array.isArray(data.data) ? data.data : [];
+          setItems(rows.length > 0 ? rows : UPDATED_SCHOLARSHIPS.map(s => ({ ...s, createdAt: null })));
         } else {
-          setError(data.error || 'Failed to load scholarships');
+          setItems(UPDATED_SCHOLARSHIPS.map(s => ({ ...s, createdAt: null })));
         }
       })
       .catch(err => {
-        if (err.name !== 'AbortError') setError('Failed to load scholarships');
+        if (err.name !== 'AbortError') {
+          setItems(UPDATED_SCHOLARSHIPS.map(s => ({ ...s, createdAt: null })));
+        }
       })
       .finally(() => setLoading(false));
     return () => controller.abort();
@@ -94,15 +97,6 @@ export const ScholarshipTracker = () => {
       <div style={{ maxWidth: 720, margin: '0 auto', padding: '80px 20px', textAlign: 'center', color: MUTED }}>
         <GraduationCap size={32} style={{ marginBottom: 12, opacity: 0.35 }} />
         <p style={{ fontSize: '0.88rem', margin: 0 }}>Loading scholarships...</p>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div style={{ maxWidth: 720, margin: '0 auto', padding: '80px 20px', textAlign: 'center', color: '#f87171' }}>
-        <XCircle size={32} style={{ marginBottom: 12, opacity: 0.6 }} />
-        <p style={{ fontSize: '0.88rem', margin: 0 }}>{error}</p>
       </div>
     );
   }

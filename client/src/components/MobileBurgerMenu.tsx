@@ -57,7 +57,7 @@ export const MobileBurgerMenu: React.FC<MobileBurgerMenuProps> = ({
     },
     {
       label: 'Highlight Video Studio',
-      path: '/studio',
+      path: '/video-studio',
       icon: Film,
       color: '#f43f5e',
     },
@@ -69,7 +69,7 @@ export const MobileBurgerMenu: React.FC<MobileBurgerMenuProps> = ({
     },
     {
       label: 'College Fit Calculator',
-      path: '/fit-calculator',
+      path: '/college-fit',
       icon: Calculator,
       color: '#e879f9',
     },

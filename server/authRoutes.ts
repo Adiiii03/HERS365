@@ -106,6 +106,7 @@ type FoundUser = {
   passwordHash: string | null;
   name: string;
   role: auth.UserRole;
+  adminRole?: string | null;
   status?: string | null;
 };
 
@@ -119,15 +120,16 @@ async function findUserByEmail(email: string, role?: auth.UserRole | string): Pr
     const [row] = await db.select().from(schema.parents).where(eq(schema.parents.email, e)).limit(1);
     if (row) return { id: row.id, email: row.email, passwordHash: row.passwordHash, name: row.name, role: 'parent' };
   }
-  if (role === 'admin') {
+  if (role === 'admin' || role === 'root_admin') {
     const [admin] = await db.select().from(schema.adminUsers).where(eq(schema.adminUsers.username, e)).limit(1);
-    if (admin) {
+    if (admin && admin.role !== 'revoked') {
       return {
         id: admin.id,
         email: admin.username,
         passwordHash: admin.passwordHash,
         name: admin.username,
-        role: (admin.role as auth.UserRole) || 'admin',
+        role: 'admin',
+        adminRole: admin.role || 'admin',
       };
     }
   }
@@ -143,13 +145,14 @@ async function findUserByEmail(email: string, role?: auth.UserRole | string): Pr
   if (coach) return { id: coach.id, email: coach.email, passwordHash: coach.passwordHash, name: coach.name ?? '', role: 'coach' };
 
   const [admin] = await db.select().from(schema.adminUsers).where(eq(schema.adminUsers.username, e)).limit(1);
-  if (admin) {
+  if (admin && admin.role !== 'revoked') {
     return {
       id: admin.id,
       email: admin.username,
       passwordHash: admin.passwordHash,
       name: admin.username,
-      role: (admin.role as auth.UserRole) || 'admin',
+      role: 'admin',
+      adminRole: admin.role || 'admin',
     };
   }
 
@@ -186,7 +189,7 @@ async function findUserById(userId: number, role: auth.UserRole): Promise<FoundU
   }
   if (role === 'admin') {
     const [row] = await db.select().from(schema.adminUsers).where(eq(schema.adminUsers.id, userId)).limit(1);
-    return row ? { id: row.id, email: row.username, passwordHash: row.passwordHash, name: row.username, role: 'admin' } : null;
+    return row ? { id: row.id, email: row.username, passwordHash: row.passwordHash, name: row.username, role: 'admin', adminRole: row.role || 'admin' } : null;
   }
   const [row] = await db.select().from(schema.players).where(eq(schema.players.id, userId)).limit(1);
   return row ? { id: row.id, email: row.email, passwordHash: row.passwordHash, name: row.name, role: 'athlete', status: row.status } : null;
@@ -415,7 +418,16 @@ router.post('/login', loginLimiter, async (req, res) => {
   if (athleteStatusRefusal(user, res)) return;
 
   const session = await issueSession(res, user.id, user.role);
-  res.json({ ...session, user: { id: user.id, email: user.email, name: user.name, role: user.role } });
+  res.json({
+    ...session,
+    user: {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+      ...(user.role === 'admin' ? { adminRole: user.adminRole || 'admin', isRootAdmin: user.adminRole === 'root_admin' } : {}),
+    },
+  });
 });
 
 // ─── POST /api/auth/(secure/)coach/login ──────────────────────────────────────
@@ -578,7 +590,16 @@ router.get('/me', auth.requireAuth, async (req, res) => {
   try {
     const found = await findUserById(Number(u.userId ?? u.id), u.role);
     if (!found) return res.status(404).json({ error: 'User not found' });
-    res.json({ user: { id: found.id, userId: found.id, email: found.email, name: found.name, role: u.role } });
+    res.json({
+      user: {
+        id: found.id,
+        userId: found.id,
+        email: found.email,
+        name: found.name,
+        role: u.role,
+        ...(u.role === 'admin' ? { adminRole: found.adminRole || 'admin', isRootAdmin: found.adminRole === 'root_admin' } : {}),
+      },
+    });
   } catch (err) {
     console.error('[auth/me]', err);
     res.status(500).json({ error: 'Failed to load user' });

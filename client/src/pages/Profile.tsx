@@ -240,6 +240,7 @@ export const Profile = () => {
   const [highlights, setHighlights] = useState<Highlight[]>([]);
   const [highlightsLoading, setHighlightsLoading] = useState(false);
   const [uploadingHighlight, setUploadingHighlight] = useState(false);
+  const [activeHighlight, setActiveHighlight] = useState<Highlight | null>(null);
   const highlightInputRef = useRef<HTMLInputElement>(null);
 
   interface Badge {
@@ -365,19 +366,9 @@ export const Profile = () => {
   useEffect(() => {
     if (!profile) return;
     setHighlightsLoading(true);
-    const demoHl: Highlight[] = [
-      {
-        id: 1,
-        videoUrl: 'https://images.unsplash.com/photo-1541534741688-6078c6bfb5c5?w=800&q=80',
-        thumbnailUrl: 'https://images.unsplash.com/photo-1541534741688-6078c6bfb5c5?w=800&q=80',
-        category: 'Game Reel',
-        season: '2026',
-        createdAt: new Date().toISOString(),
-      }
-    ];
     apiFetch<Highlight[]>(`/api/players/${profile.id}/highlights`)
-      .then(d => setHighlights(Array.isArray(d) && d.length > 0 ? d : demoHl))
-      .catch(() => setHighlights(demoHl))
+      .then(d => setHighlights(Array.isArray(d) ? d : []))
+      .catch(() => setHighlights([]))
       .finally(() => setHighlightsLoading(false));
   }, [profile]);
 
@@ -998,7 +989,7 @@ export const Profile = () => {
         {activeTab === 'Highlights' && (
           <div>
             {effectiveCanEdit && (
-              <div style={{ marginBottom: 16 }}>
+              <div style={{ marginBottom: 16, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                 <input
                   type="file"
                   accept="video/*,image/*"
@@ -1008,11 +999,17 @@ export const Profile = () => {
                 />
                 <button
                   className="k-btn k-btn-primary"
+                  onClick={() => navigate('/video-studio')}
+                >
+                  <Film size={14} /> Open Highlight Editor
+                </button>
+                <button
+                  className="k-btn k-btn-ghost"
                   onClick={() => highlightInputRef.current?.click()}
                   disabled={uploadingHighlight}
                   style={{ opacity: uploadingHighlight ? 0.6 : 1 }}
                 >
-                  {uploadingHighlight ? <><Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> Uploading...</> : <><Upload size={14} /> Upload Highlight</>}
+                  {uploadingHighlight ? <><Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> Uploading...</> : <><Upload size={14} /> Quick Upload</>}
                 </button>
                 <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
               </div>
@@ -1024,13 +1021,15 @@ export const Profile = () => {
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 12 }}>
                 {highlights.map(h => (
                   <div key={h.id} className="k-card" style={{ overflow: 'hidden', cursor: 'pointer', position: 'relative' }}
-                    onClick={() => h.videoUrl && window.open(h.videoUrl, '_blank', 'noopener,noreferrer')}>
+                    onClick={() => setActiveHighlight(h)}>
                     <div style={{ aspectRatio: '16/9', background: '#1a1a1a', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
                       {h.thumbnailUrl ? (
                         <img src={h.thumbnailUrl} style={{ width: '100%', height: '100%', objectFit: 'cover', position: 'absolute', inset: 0 }} alt="Highlight" />
+                      ) : h.videoUrl ? (
+                        <video src={h.videoUrl} muted playsInline preload="metadata" style={{ width: '100%', height: '100%', objectFit: 'cover', position: 'absolute', inset: 0 }} />
                       ) : null}
                       {h.videoUrl ? (
-                        <div style={{ position: 'relative', zIndex: 1, background: 'rgba(0,0,0,0.5)', borderRadius: '50%', width: 40, height: 40, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                        <div style={{ position: 'relative', zIndex: 1, background: 'rgba(0,0,0,0.6)', borderRadius: '50%', width: 40, height: 40, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                           <Play size={18} color="#fff" fill="#fff" />
                         </div>
                       ) : (
@@ -1038,10 +1037,10 @@ export const Profile = () => {
                       )}
                     </div>
                     <div style={{ padding: '10px 12px' }}>
-                      <div style={{ fontSize: '0.72rem', color: '#666' }}>
-                        {h.videoUrl ? <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><Film size={11} /> Video</span> : <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><Image size={11} /> Photo</span>}
+                      <div style={{ fontSize: '0.72rem', color: '#aaa', fontWeight: 600 }}>
+                        {h.videoUrl ? <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><Film size={11} /> {h.category || 'Video'}</span> : <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><Image size={11} /> {h.category || 'Photo'}</span>}
                       </div>
-                      {h.season && <div style={{ fontSize: '0.65rem', color: '#444', marginTop: 2 }}>{h.season}</div>}
+                      {h.season && <div style={{ fontSize: '0.65rem', color: '#555', marginTop: 2 }}>{h.season}</div>}
                     </div>
                   </div>
                 ))}
@@ -1051,7 +1050,7 @@ export const Profile = () => {
                 <Film size={32} color="#333" style={{ marginBottom: 12 }} />
                 <div style={{ fontFamily: 'Barlow Condensed, sans-serif', fontSize: '1.1rem', fontWeight: 700, textTransform: 'uppercase', color: '#444', marginBottom: 6 }}>No highlights yet</div>
                 {effectiveCanEdit ? (
-                  <div style={{ fontSize: '0.82rem', color: '#555' }}>Upload a video or photo to get started.</div>
+                  <div style={{ fontSize: '0.82rem', color: '#555' }}>Open the Highlight Editor to trim and publish your first clip.</div>
                 ) : (
                   <div style={{ fontSize: '0.82rem', color: '#555' }}>This athlete hasn't uploaded highlights yet.</div>
                 )}
@@ -1119,6 +1118,35 @@ export const Profile = () => {
           </div>
         )}
       </motion.div>
+
+      {/* Highlight Player Lightbox */}
+      <AnimatePresence>
+        {activeHighlight && (
+          <motion.div
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            onClick={() => setActiveHighlight(null)}
+            style={{ position: 'fixed', inset: 0, zIndex: 220, background: 'rgba(0,0,0,0.85)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+          >
+            <motion.div
+              initial={{ scale: 0.96, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.96, opacity: 0 }}
+              onClick={e => e.stopPropagation()}
+              style={{ width: '100%', maxWidth: 680, background: '#111', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 16, overflow: 'hidden' }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 16px', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+                <span style={{ fontFamily: 'Barlow Condensed, sans-serif', fontWeight: 800, fontSize: '1rem', textTransform: 'uppercase', color: '#fff' }}>
+                  {activeHighlight.category || 'Highlight'} {activeHighlight.season ? `· ${activeHighlight.season}` : ''}
+                </span>
+                <button type="button" onClick={() => setActiveHighlight(null)} style={{ background: 'none', border: 'none', color: '#888', cursor: 'pointer', padding: 4 }}><X size={18} /></button>
+              </div>
+              {activeHighlight.videoUrl ? (
+                <video src={activeHighlight.videoUrl} controls autoPlay playsInline style={{ width: '100%', maxHeight: '70vh', background: '#000', display: 'block' }} />
+              ) : activeHighlight.thumbnailUrl ? (
+                <img src={activeHighlight.thumbnailUrl} alt="Highlight" style={{ width: '100%', maxHeight: '70vh', objectFit: 'contain', background: '#000', display: 'block' }} />
+              ) : null}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Edit modal */}
       <AnimatePresence>

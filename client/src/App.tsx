@@ -296,10 +296,16 @@ function App() {
               <Route path="/nil" element={<NIL />} />
               <Route path="/reels" element={<Reels />} />
               <Route path="/video-studio" element={<AthleteRouteGuard><VideoStudio /></AthleteRouteGuard>} />
+              <Route path="/studio" element={<Navigate to="/video-studio" replace />} />
+              <Route path="/highlight-editor" element={<Navigate to="/video-studio" replace />} />
+              <Route path="/highlights/:id" element={<AthleteRouteGuard><Feed /></AthleteRouteGuard>} />
+              <Route path="/post/:id" element={<AthleteRouteGuard><Feed /></AthleteRouteGuard>} />
               <Route path="/settings" element={<AthleteRouteGuard><Settings /></AthleteRouteGuard>} />
               <Route path="/messages" element={<AthleteRouteGuard><Messages /></AthleteRouteGuard>} />
               <Route path="/maxpreps" element={<MaxPrepsLookup />} />
               <Route path="/college-fit" element={<CollegeFitCalculator />} />
+              <Route path="/fit-calculator" element={<Navigate to="/college-fit" replace />} />
+              <Route path="/subscription" element={<Navigate to="/subscribe" replace />} />
               <Route path="/college-flag-football" element={<CollegeFlagFootball />} />
               <Route path="/leagues" element={<LeagueFinder />} />
               <Route path="/squads" element={<SquadFinder />} />
