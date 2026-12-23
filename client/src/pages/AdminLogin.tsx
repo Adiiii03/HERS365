@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Shield, Lock } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 
 const FLAME = '#8B3BFF';
 const INK = '#0a0a0a';
@@ -11,6 +12,7 @@ const DISP = "'Barlow Condensed', sans-serif";
 
 export const AdminLogin = () => {
   const navigate = useNavigate();
+  const { login } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -32,8 +34,7 @@ export const AdminLogin = () => {
         setError('Access denied. Admin credentials required.');
         return;
       }
-      localStorage.setItem('token', data.token);
-      localStorage.setItem('user', JSON.stringify(data.user));
+      login(data.token, data.user);
       navigate('/admin');
     } catch {
       setError('Network error. Try again.');

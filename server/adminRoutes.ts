@@ -6,7 +6,7 @@ import type { Request, Response, NextFunction } from 'express';
 import { db } from './db';
 import * as schema from './schema';
 import { eq, desc, and, sql } from 'drizzle-orm';
-import { requireAdmin } from './auth';
+import { requireAdmin, requireRootAdmin, hashPassword, type TokenPayload } from './auth';
 import { withoutPasswordHash } from './lib/playerPrivacy';
 import { clampIntQuery } from './lib/queryParam';
 import { parseIdParam } from './lib/parseIdParam';
@@ -211,6 +211,10 @@ router.delete('/users/:id', requireAdmin, async (req: Request, res: Response, ne
       return res.status(400).json({ error: 'Invalid id' });
     }
     const { role } = req.query;
+
+    if (role === 'admin' || role === 'root_admin') {
+      return res.status(403).json({ error: 'Only root admin can manage administrator accounts via /api/admin/admins' });
+    }
 
     if (role === 'coach') {
       await db.delete(schema.coaches).where(eq(schema.coaches.id, userId));
@@ -1091,6 +1095,224 @@ router.patch('/parent-stat-submissions/:id', requireAdmin, async (req: Request, 
   } catch (err) {
     console.error('[admin/parent-stat-submissions PATCH]', err);
     res.status(500).json({ success: false, error: 'Failed to verify stat submission' });
+  }
+});
+
+// ----------------------
+// FINANCIAL OVERVIEW (STRIPE + LEDGER)
+// ----------------------
+
+// GET /admin/financials - Aggregated financial & subscription overview for Admin Dashboard
+router.get('/financials', requireAdmin, async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const [
+      completedRevenueRes,
+      pendingAmountRes,
+      activeSubRows,
+      recentPayments,
+      invoices,
+      plans,
+      tierStats,
+    ] = await Promise.all([
+      db.select({ total: sql<number>`coalesce(sum(amount), 0)::int` })
+        .from(schema.payments)
+        .where(eq(schema.payments.status, 'completed')),
+      db.select({ total: sql<number>`coalesce(sum(amount), 0)::int` })
+        .from(schema.payments)
+        .where(eq(schema.payments.status, 'pending')),
+      db.select({
+        id: schema.playerSubscriptions.id,
+        playerId: schema.playerSubscriptions.playerId,
+        status: schema.playerSubscriptions.status,
+        planName: schema.subscriptionPlans.name,
+        planPrice: schema.subscriptionPlans.price,
+        tierLevel: schema.subscriptionPlans.tierLevel,
+      })
+        .from(schema.playerSubscriptions)
+        .leftJoin(schema.subscriptionPlans, eq(schema.playerSubscriptions.planId, schema.subscriptionPlans.id))
+        .where(eq(schema.playerSubscriptions.status, 'active')),
+      db.select({
+        id: schema.payments.id,
+        playerId: schema.payments.playerId,
+        playerName: schema.players.name,
+        playerEmail: schema.players.email,
+        amount: schema.payments.amount,
+        currency: schema.payments.currency,
+        status: schema.payments.status,
+        paymentMethod: schema.payments.paymentMethod,
+        paymentType: schema.payments.paymentType,
+        description: schema.payments.description,
+        paidAt: schema.payments.paidAt,
+        createdAt: schema.payments.createdAt,
+      })
+        .from(schema.payments)
+        .leftJoin(schema.players, eq(schema.payments.playerId, schema.players.id))
+        .orderBy(desc(schema.payments.createdAt))
+        .limit(50),
+      db.select({
+        id: schema.invoices.id,
+        playerId: schema.invoices.playerId,
+        playerName: schema.players.name,
+        invoiceNumber: schema.invoices.invoiceNumber,
+        amount: schema.invoices.amount,
+        tax: schema.invoices.tax,
+        total: schema.invoices.total,
+        status: schema.invoices.status,
+        dueDate: schema.invoices.dueDate,
+        paidAt: schema.invoices.paidAt,
+        createdAt: schema.invoices.createdAt,
+      })
+        .from(schema.invoices)
+        .leftJoin(schema.players, eq(schema.invoices.playerId, schema.players.id))
+        .orderBy(desc(schema.invoices.createdAt))
+        .limit(20),
+      db.select().from(schema.subscriptionPlans),
+      db.select({
+        tier: schema.players.subscriptionTier,
+        count: sql<number>`count(*)::int`,
+      })
+        .from(schema.players)
+        .groupBy(schema.players.subscriptionTier),
+    ]);
+
+    const monthlyRecurringCents = activeSubRows.reduce((sum, row) => {
+      const price = row.planPrice ?? 0;
+      const isAnnual = (row.planName ?? '').toLowerCase().includes('year');
+      return sum + (isAnnual ? Math.round(price / 12) : price);
+    }, 0);
+
+    res.json({
+      success: true,
+      data: {
+        totalRevenueCents: completedRevenueRes[0]?.total ?? 0,
+        pendingAmountCents: pendingAmountRes[0]?.total ?? 0,
+        monthlyRecurringCents,
+        activeSubscriptionsCount: activeSubRows.length,
+        stripeConfigured: Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_WEBHOOK_SECRET),
+        tierBreakdown: tierStats,
+        plans,
+        recentPayments,
+        invoices,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ----------------------
+// ADMINISTRATOR GOVERNANCE (ROOT ADMIN ONLY FOR MUTATIONS)
+// ----------------------
+
+// GET /admin/admins - List current administrators
+router.get('/admins', requireAdmin, async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const rows = await db
+      .select({
+        id: schema.adminUsers.id,
+        username: schema.adminUsers.username,
+        role: schema.adminUsers.role,
+      })
+      .from(schema.adminUsers)
+      .orderBy(schema.adminUsers.id);
+
+    res.json({
+      success: true,
+      data: rows
+        .filter((r) => r.role !== 'revoked')
+        .map((r) => ({
+          id: r.id,
+          email: r.username,
+          role: r.role || 'admin',
+          isRootAdmin: r.role === 'root_admin',
+        })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /admin/admins - Create or update an administrator (root_admin only)
+router.post('/admins', requireRootAdmin, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const email = String(req.body?.email ?? '').toLowerCase().trim();
+    const password = String(req.body?.password ?? '');
+    if (!email || !email.includes('@')) {
+      return res.status(400).json({ success: false, error: 'Valid admin email is required' });
+    }
+    if (password.length < 8) {
+      return res.status(400).json({ success: false, error: 'Password must be at least 8 characters' });
+    }
+
+    const passwordHash = await hashPassword(password);
+    const [existing] = await db
+      .select()
+      .from(schema.adminUsers)
+      .where(eq(schema.adminUsers.username, email))
+      .limit(1);
+
+    if (existing) {
+      const [updated] = await db
+        .update(schema.adminUsers)
+        .set({ passwordHash, role: existing.role === 'root_admin' ? 'root_admin' : 'admin' })
+        .where(eq(schema.adminUsers.id, existing.id))
+        .returning({ id: schema.adminUsers.id, username: schema.adminUsers.username, role: schema.adminUsers.role });
+      return res.json({
+        success: true,
+        data: { id: updated.id, email: updated.username, role: updated.role || 'admin', isRootAdmin: updated.role === 'root_admin' },
+      });
+    }
+
+    const [created] = await db
+      .insert(schema.adminUsers)
+      .values({ username: email, passwordHash, role: 'admin' })
+      .returning({ id: schema.adminUsers.id, username: schema.adminUsers.username, role: schema.adminUsers.role });
+
+    res.status(201).json({
+      success: true,
+      data: { id: created.id, email: created.username, role: created.role || 'admin', isRootAdmin: false },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// DELETE /admin/admins/:id - Remove an administrator (root_admin only; cannot remove self or another root_admin)
+router.delete('/admins/:id', requireRootAdmin, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const targetId = parseIdParam(req.params.id);
+    if (targetId === null) {
+      return res.status(400).json({ success: false, error: 'Invalid admin id' });
+    }
+    const caller = (req as Request & { user?: TokenPayload }).user;
+    const callerId = Number(caller?.userId ?? caller?.id);
+    if (targetId === callerId) {
+      return res.status(400).json({ success: false, error: 'Root admin cannot remove themselves' });
+    }
+
+    const [target] = await db
+      .select()
+      .from(schema.adminUsers)
+      .where(eq(schema.adminUsers.id, targetId))
+      .limit(1);
+    if (!target) {
+      return res.status(404).json({ success: false, error: 'Administrator not found' });
+    }
+    if (target.role === 'root_admin') {
+      return res.status(403).json({ success: false, error: 'Root admin account cannot be removed' });
+    }
+
+    try {
+      await db.delete(schema.adminUsers).where(eq(schema.adminUsers.id, targetId));
+    } catch {
+      await db
+        .update(schema.adminUsers)
+        .set({ passwordHash: '!revoked!', role: 'revoked' })
+        .where(eq(schema.adminUsers.id, targetId));
+    }
+    res.json({ success: true, removedId: targetId });
+  } catch (err) {
+    next(err);
   }
 });
 

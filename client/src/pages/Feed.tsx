@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { athleteAvatar } from '../lib/avatar';
 import {
   Heart,
@@ -16,6 +16,7 @@ import {
   TrendingUp,
   Clock,
   Trophy,
+  X,
 } from 'lucide-react';
 import { useNotifications } from '../context/NotificationContext';
 import { apiFetch } from '../lib/api';
@@ -814,6 +815,7 @@ const DEMO_TOP_ATHLETES: RankedAthlete[] = [
 
 export const Feed = () => {
   const navigate = useNavigate();
+  const { id: routePostId } = useParams<{ id?: string }>();
   const { showNotification } = useNotifications();
   const [feedType, setFeedType] = useState<'recent' | 'trending'>('recent');
   const [posts, setPosts] = useState<PostData[]>(DEMO_POSTS);
@@ -821,6 +823,7 @@ export const Feed = () => {
   const [athleteCount, setAthleteCount] = useState<number | null>(142);
   const [topAthletes, setTopAthletes] = useState<RankedAthlete[]>(DEMO_TOP_ATHLETES);
   const [topLoading, setTopLoading] = useState(true);
+  const [selectedPost, setSelectedPost] = useState<PostData | null>(null);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -908,8 +911,11 @@ export const Feed = () => {
   };
 
   const handleUserClick = (userName: string) => {
-    // Navigate to user profile
-    navigate(`/profile/${encodeURIComponent(userName)}`);
+    if (/^\d+$/.test(userName)) {
+      navigate(`/profile/${encodeURIComponent(userName)}`);
+    } else {
+      navigate('/rankings');
+    }
   };
 
   const handleMenuClick = (_postId: number) => {
@@ -918,13 +924,23 @@ export const Feed = () => {
   };
 
   const handleHighlightClick = (postId: number) => {
-    // Navigate to highlight video or open video player
-    navigate(`/highlights/${postId}`);
+    const target = posts.find(p => p.id === postId) ?? null;
+    if (target) setSelectedPost(target);
   };
 
   const handlePostClick = (postId: number) => {
-    // Navigate to detailed post view
-    navigate(`/post/${postId}`);
+    const target = posts.find(p => p.id === postId) ?? null;
+    if (target) setSelectedPost(target);
+  };
+
+  const activeModalPost = selectedPost ?? (
+    routePostId && !Number.isNaN(parseInt(routePostId, 10))
+      ? posts.find(p => p.id === parseInt(routePostId, 10)) ?? null
+      : null
+  );
+  const closePostModal = () => {
+    setSelectedPost(null);
+    if (routePostId) navigate('/feed', { replace: true });
   };
 
   const tabs: { key: 'recent' | 'trending'; label: string; Icon: React.ElementType }[] = [
@@ -1517,6 +1533,100 @@ export const Feed = () => {
           ))}
         </motion.div>
       </aside>
+
+      {/* ── Highlight / Post Viewer Modal ── */}
+      <AnimatePresence>
+        {activeModalPost && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={closePostModal}
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 120,
+              background: 'rgba(0,0,0,0.84)',
+              backdropFilter: 'blur(12px)',
+              WebkitBackdropFilter: 'blur(12px)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: 16,
+            }}
+          >
+            <motion.div
+              initial={{ opacity: 0, y: 12, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 12, scale: 0.97 }}
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: '100%',
+                maxWidth: 640,
+                background: '#111111',
+                border: `1px solid ${LINE_2}`,
+                borderRadius: 18,
+                overflow: 'hidden',
+                boxShadow: '0 24px 80px rgba(0,0,0,0.8)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 18px', borderBottom: `1px solid ${LINE}` }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <img
+                    src={activeModalPost.user.avatar || athleteAvatar(activeModalPost.user.name)}
+                    alt={activeModalPost.user.name}
+                    style={{ width: 34, height: 34, borderRadius: '50%', objectFit: 'cover' }}
+                  />
+                  <div>
+                    <div style={{ ...disp, fontWeight: 800, fontSize: '0.98rem', color: '#f4f4f2' }}>{activeModalPost.user.name}</div>
+                    {activeModalPost.time && <div style={{ fontSize: '0.68rem', color: MUTED_2 }}>{activeModalPost.time}</div>}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={closePostModal}
+                  aria-label="Close highlight viewer"
+                  style={{ width: 32, height: 32, borderRadius: '50%', background: 'rgba(255,255,255,0.06)', border: 'none', color: '#ccc', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+              {activeModalPost.videoUrl ? (
+                <video
+                  src={activeModalPost.videoUrl}
+                  controls
+                  autoPlay
+                  playsInline
+                  style={{ width: '100%', maxHeight: '65vh', background: '#000', display: 'block' }}
+                />
+              ) : activeModalPost.image ? (
+                <img
+                  src={activeModalPost.image}
+                  alt={activeModalPost.user.name}
+                  style={{ width: '100%', maxHeight: '65vh', objectFit: 'contain', background: '#000', display: 'block' }}
+                />
+              ) : null}
+              <div style={{ padding: '16px 18px' }}>
+                <p style={{ margin: '0 0 12px', color: '#e4e4e2', fontSize: '0.95rem', lineHeight: 1.55 }}>{activeModalPost.content}</p>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 16, fontSize: '0.78rem', color: MUTED }}>
+                  <span>{activeModalPost.likes} likes</span>
+                  <span>{activeModalPost.comments} comments</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closePostModal();
+                      navigate('/video-studio');
+                    }}
+                    style={{ marginLeft: 'auto', background: FLAME, color: '#fff', border: 'none', borderRadius: 9999, padding: '6px 14px', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer' }}
+                  >
+                    Open Highlight Studio
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

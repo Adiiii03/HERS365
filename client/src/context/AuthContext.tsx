@@ -5,6 +5,8 @@ export interface AuthUser {
   email: string;
   name: string;
   role: 'athlete' | 'coach' | 'parent' | 'admin';
+  adminRole?: string;
+  isRootAdmin?: boolean;
 }
 
 interface AuthContextValue {

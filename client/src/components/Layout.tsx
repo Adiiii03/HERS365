@@ -348,7 +348,7 @@ export const Layout = () => {
             {/* POST HIGHLIGHT — desktop only */}
             <motion.button
               whileTap={{ scale: 0.94 }}
-              onClick={() => navigate('/training')}
+              onClick={() => navigate('/video-studio')}
               className="k-btn k-btn-primary hidden md:flex"
               style={{ padding: '7px 16px', borderRadius: 9999 }}
             >

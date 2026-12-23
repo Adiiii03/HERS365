@@ -72,4 +72,27 @@ router.get('/recent-signups', requireAdmin, async (_req, res) => {
   }
 });
 
+// PATCH /api/admin/data/users/:id/toggle-diamond
+router.patch('/users/:id/toggle-diamond', requireAdmin, async (req, res) => {
+  try {
+    const userId = parseInt(String(req.params.id), 10);
+    if (!Number.isInteger(userId) || userId <= 0) {
+      return res.status(400).json({ success: false, error: 'Invalid user id' });
+    }
+    const diamondOverride = Boolean(req.body?.diamondOverride);
+    const [updated] = await db
+      .update(schema.players)
+      .set({ diamondOverride })
+      .where(eq(schema.players.id, userId))
+      .returning({ id: schema.players.id, diamondOverride: schema.players.diamondOverride });
+    if (!updated) {
+      return res.status(404).json({ success: false, error: 'User not found' });
+    }
+    res.json({ success: true, data: updated });
+  } catch (err) {
+    console.error('[admin/toggle-diamond]', err);
+    res.status(500).json({ success: false, error: 'Failed to toggle diamond access' });
+  }
+});
+
 export { router as adminStatsRouter };

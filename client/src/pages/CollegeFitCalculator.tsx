@@ -5,6 +5,7 @@ import {
   Zap, ChevronDown, ChevronUp, Star,
 } from 'lucide-react';
 import { FLAG_POSITIONS } from '../lib/positions';
+import { UPDATED_COLLEGE_PROGRAMS, DIVISION_FILTERS } from '../data/collegePrograms';
 
 const FLAME_C = '#8B3BFF';
 const INK_2 = '#111111';
@@ -27,16 +28,17 @@ type College = {
   note: string;
 };
 
-const COLLEGES: College[] = [
-  { name: 'University of Texas', state: 'TX', division: 'D1', minGPA: 3.0, minRating: 88, avgGPA: 3.6, avgRating: 92, scholarships: true, note: 'Flagship program. National recruiting scope.' },
-  { name: 'Florida State', state: 'FL', division: 'D1', minGPA: 3.0, minRating: 86, avgGPA: 3.5, avgRating: 90, scholarships: true, note: 'Strong SEC presence. Prioritizes speed.' },
-  { name: 'Arizona State', state: 'AZ', division: 'D1', minGPA: 2.5, minRating: 82, avgGPA: 3.2, avgRating: 87, scholarships: true, note: 'Top Pac-12 program. Focus on WR/DB.' },
-  { name: 'Cal State Fullerton', state: 'CA', division: 'D2', minGPA: 2.3, minRating: 72, avgGPA: 3.0, avgRating: 80, scholarships: true, note: 'Strong D2 program. Great path to pro.' },
-  { name: 'College of Charleston', state: 'SC', division: 'D2', minGPA: 2.5, minRating: 68, avgGPA: 2.9, avgRating: 76, scholarships: false, note: 'Smaller campus. Good academic support.' },
-  { name: 'University of Mary', state: 'ND', division: 'NAIA', minGPA: 2.0, minRating: 60, avgGPA: 2.7, avgRating: 72, scholarships: true, note: 'NAIA champion. Full ride available.' },
-  { name: 'Eastern New Mexico', state: 'NM', division: 'D2', minGPA: 2.0, minRating: 65, avgGPA: 2.8, avgRating: 74, scholarships: true, note: 'Strong athletic support. Good fit scores.' },
-  { name: 'Bethel University', state: 'IN', division: 'NAIA', minGPA: 2.0, minRating: 55, avgGPA: 2.6, avgRating: 68, scholarships: true, note: 'Scholarship-forward. Recruits nationally.' },
-];
+const COLLEGES: College[] = UPDATED_COLLEGE_PROGRAMS.map((p) => ({
+  name: p.name,
+  state: p.state,
+  division: p.division,
+  minGPA: p.minGpa ?? 2.3,
+  minRating: p.minRating ?? 68,
+  avgGPA: p.avgGpa ?? 3.0,
+  avgRating: p.avgRating ?? 78,
+  scholarships: p.hasScholarships,
+  note: p.note ?? `${p.conference} varsity program in ${p.city}, ${p.state}.`,
+}));
 
 function getFit(gpa: number, rating: number, college: College): FitLevel {
   if (gpa < college.minGPA || rating < college.minRating) return 'reach';
@@ -153,7 +155,7 @@ export const CollegeFitCalculator = () => {
 
           {/* Division filter */}
           <div style={{ display: 'flex', gap: 7, marginBottom: 18, flexWrap: 'wrap' }}>
-            {['All', 'D1', 'D2', 'NAIA'].map((d) => (
+            {DIVISION_FILTERS.map((d) => (
               <motion.button key={d} whileTap={{ scale: 0.94 }} onClick={() => setDivFilter(d)}
                 style={{ padding: '4px 12px', borderRadius: 99, border: 'none', background: divFilter === d ? FLAME_C : 'rgba(255,255,255,0.05)', color: divFilter === d ? '#fff' : MUTED_2, fontSize: '0.7rem', fontWeight: 700, cursor: 'pointer' }}>
                 {d}

@@ -10,17 +10,28 @@ import { useNotifications } from '../context/NotificationContext';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch, type ApiError } from '../lib/api';
 import { FLAG_POSITIONS } from '../lib/positions';
+import {
+  UPDATED_COLLEGE_PROGRAMS,
+  UPDATED_SCHOLARSHIPS,
+  DIVISION_FILTERS,
+  STATE_FILTERS,
+  CONFERENCE_FILTERS,
+} from '../data/collegePrograms';
 
-const DEMO_PROGRAMS: Program[] = [
-  { id: 1, name: 'Stanford University', city: 'Stanford', state: 'CA', division: 'NCAA D1', conference: 'Pac-12', hasScholarships: true, programSize: 'Large', coachId: 1, athletesRecruited: 14, winRecord: '12-2', tuitionInState: 56169 },
-  { id: 2, name: 'University of Texas', city: 'Austin', state: 'TX', division: 'NCAA D1', conference: 'SEC', hasScholarships: true, programSize: 'Large', coachId: 2, athletesRecruited: 18, winRecord: '11-3', tuitionInState: 11752 },
-  { id: 3, name: 'UCLA Bruins', city: 'Los Angeles', state: 'CA', division: 'NCAA D1', conference: 'Big Ten', hasScholarships: true, programSize: 'Large', coachId: 3, athletesRecruited: 12, winRecord: '10-4', tuitionInState: 13804 },
-  { id: 4, name: 'Ohio State University', city: 'Columbus', state: 'OH', division: 'NCAA D1', conference: 'Big Ten', hasScholarships: true, programSize: 'Large', coachId: 4, athletesRecruited: 16, winRecord: '13-1', tuitionInState: 12485 },
-  { id: 5, name: 'Florida State University', city: 'Tallahassee', state: 'FL', division: 'NCAA D1', conference: 'ACC', hasScholarships: true, programSize: 'Large', coachId: 5, athletesRecruited: 15, winRecord: '12-2', tuitionInState: 6517 },
-  { id: 6, name: 'University of Southern California', city: 'Los Angeles', state: 'CA', division: 'NCAA D1', conference: 'Big Ten', hasScholarships: true, programSize: 'Large', coachId: 6, athletesRecruited: 11, winRecord: '9-4', tuitionInState: 63468 },
-  { id: 7, name: 'Grand Canyon University', city: 'Phoenix', state: 'AZ', division: 'NCAA D2', conference: 'WAC', hasScholarships: true, programSize: 'Medium', coachId: 7, athletesRecruited: 9, winRecord: '10-3', tuitionInState: 16500 },
-  { id: 8, name: 'Ottawa University', city: 'Ottawa', state: 'KS', division: 'NAIA', conference: 'KCAC', hasScholarships: true, programSize: 'Small', coachId: 8, athletesRecruited: 22, winRecord: '14-0', tuitionInState: 33000 },
-];
+const DEMO_PROGRAMS: Program[] = UPDATED_COLLEGE_PROGRAMS.map((p) => ({
+  id: p.id,
+  name: p.name,
+  city: p.city,
+  state: p.state,
+  division: p.division,
+  conference: p.conference,
+  hasScholarships: p.hasScholarships,
+  programSize: p.programSize,
+  coachId: p.coachId,
+  athletesRecruited: p.athletesRecruited,
+  winRecord: p.winRecord,
+  tuitionInState: p.tuitionInState,
+}));
 
 interface Program {
   id: number;
@@ -75,9 +86,9 @@ interface Insights {
   recentViews: { viewerName: string | null; viewerType: string; viewedAt: string }[];
 }
 
-const divisions     = ['All', 'NCAA D1', 'NCAA D2', 'NCAA D3', 'NAIA', 'JUCO'];
-const stateOptions  = ['All', 'California', 'Florida', 'Georgia', 'Kansas', 'Missouri', 'Texas'];
-const conferences   = ['All', 'ACC', 'ASC', 'Big 12', 'GSAC', 'HAAC', 'OVC', 'PCAC', 'SAC'];
+const divisions     = [...DIVISION_FILTERS];
+const stateOptions  = [...STATE_FILTERS];
+const conferences   = [...CONFERENCE_FILTERS];
 const sizes         = ['All', 'Small', 'Medium', 'Large'];
 const positions     = FLAG_POSITIONS;
 
@@ -194,14 +205,19 @@ export const Recruiting = () => {
       if (filterSize !== 'All') params.set('size', filterSize);
       const qs = params.toString();
       const res = await apiFetch<{ data: Program[] }>(`/api/programs${qs ? `?${qs}` : ''}`);
-      if (res?.data && res.data.length > 0) {
+      const hasUnfilteredFullCatalog = !qs && Array.isArray(res?.data) && res.data.length >= 25;
+      const hasFilteredMatch = Boolean(qs) && Array.isArray(res?.data) && res.data.length > 0;
+      if (hasUnfilteredFullCatalog || hasFilteredMatch) {
         setPrograms(res.data);
       } else {
         const filtered = DEMO_PROGRAMS.filter(p => {
           const matchDiv = filterDiv === 'All' || p.division === filterDiv;
           const matchState = filterState === 'All' || p.state === filterState;
-          const matchSearch = !search || p.name.toLowerCase().includes(search.toLowerCase()) || p.city.toLowerCase().includes(search.toLowerCase());
-          return matchDiv && matchState && matchSearch;
+          const matchConf = filterConf === 'All' || p.conference.toLowerCase().includes(filterConf.toLowerCase());
+          const matchSch = filterScholarship === 'All' || (filterScholarship === 'Yes' ? p.hasScholarships : !p.hasScholarships);
+          const matchSize = filterSize === 'All' || p.programSize === filterSize;
+          const matchSearch = !search || p.name.toLowerCase().includes(search.toLowerCase()) || p.city.toLowerCase().includes(search.toLowerCase()) || p.conference.toLowerCase().includes(search.toLowerCase());
+          return matchDiv && matchState && matchConf && matchSch && matchSize && matchSearch;
         });
         setPrograms(filtered);
       }
@@ -209,8 +225,11 @@ export const Recruiting = () => {
       const filtered = DEMO_PROGRAMS.filter(p => {
         const matchDiv = filterDiv === 'All' || p.division === filterDiv;
         const matchState = filterState === 'All' || p.state === filterState;
-        const matchSearch = !search || p.name.toLowerCase().includes(search.toLowerCase()) || p.city.toLowerCase().includes(search.toLowerCase());
-        return matchDiv && matchState && matchSearch;
+        const matchConf = filterConf === 'All' || p.conference.toLowerCase().includes(filterConf.toLowerCase());
+        const matchSch = filterScholarship === 'All' || (filterScholarship === 'Yes' ? p.hasScholarships : !p.hasScholarships);
+        const matchSize = filterSize === 'All' || p.programSize === filterSize;
+        const matchSearch = !search || p.name.toLowerCase().includes(search.toLowerCase()) || p.city.toLowerCase().includes(search.toLowerCase()) || p.conference.toLowerCase().includes(search.toLowerCase());
+        return matchDiv && matchState && matchConf && matchSch && matchSize && matchSearch;
       });
       setPrograms(filtered);
       setLoadError(false);
@@ -249,11 +268,16 @@ export const Recruiting = () => {
     if (activeTab !== 'scholarships') return;
     setScholarshipsLoading(true);
     Promise.all([
-      apiFetch<{ data: Scholarship[] }>('/api/scholarships').then(r => setScholarships(r.data)),
+      apiFetch<{ data: Scholarship[] }>('/api/scholarships').then(r => {
+        const rows = Array.isArray(r?.data) ? r.data : [];
+        setScholarships(rows.length > 0 ? rows : UPDATED_SCHOLARSHIPS);
+      }),
       isAuthenticated
-        ? apiFetch<{ data: Scholarship[] }>('/api/scholarships/saved').then(r => setSavedScholarshipIds(new Set(r.data.map(s => s.id))))
+        ? apiFetch<{ data: Scholarship[] }>('/api/scholarships/saved').then(r => setSavedScholarshipIds(new Set((r.data || []).map(s => s.id))))
         : Promise.resolve(),
-    ]).catch(() => {}).finally(() => setScholarshipsLoading(false));
+    ]).catch(() => {
+      setScholarships(UPDATED_SCHOLARSHIPS);
+    }).finally(() => setScholarshipsLoading(false));
   }, [activeTab, isAuthenticated]);
 
   // Fetch applications when that tab is active
@@ -699,19 +723,19 @@ export const Recruiting = () => {
               <div style={{ fontSize: '0.82rem', marginTop: 6 }}>Check back soon — the admin team adds new scholarships regularly.</div>
             </div>
           )}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 28 }}>
             {scholarships.map(s => {
               const isSaved = savedScholarshipIds.has(s.id);
               const daysLeft = deadlineIn(s.deadline);
               return (
                 <div key={s.id} className="k-card" style={{ padding: '16px 18px', display: 'flex', alignItems: 'flex-start', gap: 16 }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4, flexWrap: 'wrap' }}>
                       <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#fff' }}>{s.name}</div>
                       {s.category && <span style={{ background: 'rgba(139, 59, 255,0.1)', color: '#8B3BFF', fontSize: '0.6rem', fontWeight: 700, padding: '2px 7px', borderRadius: 4 }}>{s.category}</span>}
                     </div>
                     {s.amount && <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#8B3BFF', marginBottom: 4 }}>${s.amount.toLocaleString()}</div>}
-                    {s.requirements && <div style={{ fontSize: '0.75rem', color: '#666', lineHeight: 1.5 }}>{s.requirements}</div>}
+                    {s.requirements && <div style={{ fontSize: '0.75rem', color: '#888', lineHeight: 1.5 }}>{s.requirements}</div>}
                   </div>
                   <div style={{ flexShrink: 0, textAlign: 'right' }}>
                     {daysLeft && (
@@ -729,6 +753,27 @@ export const Recruiting = () => {
                 </div>
               );
             })}
+          </div>
+
+          {/* Updated Scholarship-Offering Schools Directory */}
+          <div style={{ marginTop: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
+              <div style={{ fontFamily: 'Barlow Condensed, sans-serif', fontWeight: 800, fontSize: '1.1rem', textTransform: 'uppercase', color: '#fff' }}>
+                Updated Schools Offering Flag Football Scholarships ({UPDATED_COLLEGE_PROGRAMS.filter(c => c.hasScholarships).length})
+              </div>
+              <span style={{ fontSize: '0.72rem', color: '#666' }}>NCAA DI · NCAA DII · NAIA · NJCAA</span>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 10 }}>
+              {UPDATED_COLLEGE_PROGRAMS.filter(c => c.hasScholarships).map(school => (
+                <div key={school.id} className="k-card" style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <span style={{ fontSize: '0.84rem', fontWeight: 700, color: '#f4f4f2' }}>{school.name}</span>
+                    <span style={{ fontSize: '0.62rem', fontWeight: 800, color: '#8B3BFF', background: 'rgba(139,59,255,0.12)', padding: '2px 7px', borderRadius: 4, flexShrink: 0 }}>{school.division}</span>
+                  </div>
+                  <div style={{ fontSize: '0.72rem', color: '#777' }}>{school.city}, {school.state} · {school.conference}</div>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}

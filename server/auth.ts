@@ -2,6 +2,9 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { OAuth2Client } from 'google-auth-library';
 import type { Request, Response, NextFunction } from 'express';
+import { eq } from 'drizzle-orm';
+import { db } from './db';
+import * as schema from './schema';
 import { isTokenBlocklisted } from './redis';
 
 // [D-07] No fallback secret. A weak/known signing key lets anyone forge tokens
@@ -100,6 +103,32 @@ export function requireAdmin(req: Request, res: Response, next: NextFunction): v
       return;
     }
     next();
+  });
+}
+
+export function requireRootAdmin(req: Request, res: Response, next: NextFunction): void {
+  requireAdmin(req, res, async () => {
+    try {
+      const user = (req as any).user as TokenPayload;
+      const adminId = Number(user?.userId ?? user?.id);
+      if (!Number.isInteger(adminId) || adminId <= 0) {
+        res.status(403).json({ error: 'Root admin privileges required' });
+        return;
+      }
+      const [row] = await db
+        .select({ id: schema.adminUsers.id, role: schema.adminUsers.role })
+        .from(schema.adminUsers)
+        .where(eq(schema.adminUsers.id, adminId))
+        .limit(1);
+      if (!row || row.role !== 'root_admin') {
+        res.status(403).json({ error: 'Only the root admin can add or remove administrators' });
+        return;
+      }
+      next();
+    } catch (err) {
+      console.error('[auth/requireRootAdmin]', err);
+      res.status(500).json({ error: 'Failed to verify root admin permissions' });
+    }
   });
 }
 
